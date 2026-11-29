@@ -150,9 +150,14 @@ def main(args):
     now_kst = datetime.now(KST)
     today = now_kst.strftime("%Y.%m.%d")
     folder_path = today.replace(".", "/")
-    os.makedirs(folder_path, exist_ok=True)
 
     reports = collect_reports(now_kst.strftime("%Y-%m-%d"))
+    if not reports:
+        # 평일에 0건이면 네이버 쪽 구조가 바뀌었을 수 있다(2025년 말에 그렇게 조용히 0건이 됐다).
+        # 빈 요약을 커밋하고 성공으로 끝내지 않고, 실패로 끝내 워크플로의 실패 알림이 나가게 한다.
+        # 증시 휴장일에도 0건이라 이 알림이 간다. 그날은 무시하면 된다.
+        raise RuntimeError(f"No reports found for {today}. Expected on a market holiday; otherwise check the Naver API.")
+    os.makedirs(folder_path, exist_ok=True)
 
     print(f"\n{'='*80}")
     print(f"Total reports collected for {today}: {len(reports)}")
