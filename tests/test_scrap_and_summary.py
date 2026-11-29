@@ -76,3 +76,19 @@ def test_should_stop_when_every_summary_fails(monkeypatch):
 
     with pytest.raises(RuntimeError, match="All summaries failed"):
         scrap_and_summary.summarize_reports([({"itemName": "A"}, "본문")], "claude", "key")
+
+
+def test_should_stop_before_writing_anything_when_no_reports_are_collected(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    import pytest
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(scrap_and_summary, "collect_reports", lambda day: [])
+    args = SimpleNamespace(provider="claude", api_key="k", telegram_token="", telegram_chat_id="", github_repo="o/r")
+
+    with pytest.raises(RuntimeError, match="No reports"):
+        scrap_and_summary.main(args)
+
+    assert list(tmp_path.iterdir()) == []
+
