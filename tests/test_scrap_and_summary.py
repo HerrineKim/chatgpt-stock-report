@@ -92,3 +92,21 @@ def test_should_stop_before_writing_anything_when_no_reports_are_collected(monke
 
     assert list(tmp_path.iterdir()) == []
 
+
+
+def test_should_target_previous_day_when_delayed_schedule_fires_next_morning():
+    from datetime import datetime
+
+    KST = scrap_and_summary.KST
+    # 12/1 13:00 KST 예약이 12/2 07:17 KST에 늦게 떴다
+    assert scrap_and_summary.target_date(datetime(2026, 12, 2, 7, 17, tzinfo=KST)).date().isoformat() == "2026-12-01"
+    # 제때(또는 몇 시간 늦게) 뜨면 그날
+    assert scrap_and_summary.target_date(datetime(2026, 12, 1, 13, 0, tzinfo=KST)).date().isoformat() == "2026-12-01"
+    assert scrap_and_summary.target_date(datetime(2026, 12, 1, 23, 56, tzinfo=KST)).date().isoformat() == "2026-12-01"
+
+
+def test_should_use_explicit_date_when_given():
+    from datetime import datetime
+
+    now = datetime(2026, 12, 2, 7, 17, tzinfo=scrap_and_summary.KST)
+    assert scrap_and_summary.target_date(now, "2026-11-30").date().isoformat() == "2026-11-30"
