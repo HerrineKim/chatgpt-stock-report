@@ -15,6 +15,17 @@ import telegram_notify
 
 KST = timezone(timedelta(hours=9))
 AI_LABELS = {"openai": "ChatGPT", "claude": "Claude"}
+# 워크플로 cron이 도는 시각(KST 13:00). GitHub 예약 실행은 몇 시간에서 하루 가까이 늦게 뜨기도 해서
+# (12/1 실행이 12/2 07:17 KST에 떠서 아직 리포트가 없는 12/2를 찾다가 실패했다)
+# 실행 시각이 아니라 "가장 최근에 지난 예약 시각"의 날짜를 대상 날짜로 삼는다.
+SCHEDULE_HOUR_KST = 13
+
+
+def target_date(now_kst, date_arg=""):
+    """요약할 날짜. --date가 있으면 그 날, 없으면 now_kst 이전 가장 최근 13:00 KST의 날짜."""
+    if date_arg:
+        return datetime.strptime(date_arg, "%Y-%m-%d").replace(tzinfo=KST)
+    return now_kst - timedelta(hours=SCHEDULE_HOUR_KST)
 
 
 def extract_text_from_pdf(pdf_url, session=requests):
@@ -147,11 +158,11 @@ def write_outputs(today, folder_path, report_markdown):
 
 
 def main(args):
-    now_kst = datetime.now(KST)
-    today = now_kst.strftime("%Y.%m.%d")
+    day = target_date(datetime.now(KST), getattr(args, "date", ""))
+    today = day.strftime("%Y.%m.%d")
     folder_path = today.replace(".", "/")
 
-    reports = collect_reports(now_kst.strftime("%Y-%m-%d"))
+    reports = collect_reports(day.strftime("%Y-%m-%d"))
     if not reports:
         # 평일에 0건이면 네이버 쪽 구조가 바뀌었을 수 있다(2025년 말에 그렇게 조용히 0건이 됐다).
         # 빈 요약을 커밋하고 성공으로 끝내지 않고, 실패로 끝내 워크플로의 실패 알림이 나가게 한다.
@@ -180,6 +191,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--provider", choices=sorted(llm.MODELS), default=os.environ.get("AI_PROVIDER") or "openai"
+    )
+    parser.add_argument(
+        "--date", type=str, default=os.environ.get("REPORT_DATE", ""), help="YYYY-MM-DD. 기본값: 가장 최근 예약 실행일"
     )
     parser.add_argument("--api_key", type=str, default="", help="기본값: provider에 맞는 환경 변수")
     parser.add_argument("--telegram_token", type=str, default=os.environ.get("TELEGRAM_BOT_TOKEN", ""))
