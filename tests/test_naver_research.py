@@ -69,7 +69,10 @@ def test_should_build_llm_input_with_metadata_and_pdf_text():
     assert "PDF 본문" in text
 
 
-@pytest.mark.parametrize("value", [None, "", "0", 0, "abc", "12,000", "-1"])
+@pytest.mark.parametrize(
+    "value",
+    [None, "", "0", 0, "abc", "12,000", "-1", " 400000", "400000\n", "+400000", "400_000", 400000.0, True, False],
+)
 def test_should_format_missing_or_invalid_price_as_none_text(value):
     assert naver_research.format_price(value) == "없음"
 
