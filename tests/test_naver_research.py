@@ -1,3 +1,5 @@
+import pytest
+
 import naver_research
 
 
@@ -65,6 +67,19 @@ def test_should_build_llm_input_with_metadata_and_pdf_text():
     assert "목표주가: 400,000원" in text
     assert "요약" in text
     assert "PDF 본문" in text
+
+
+@pytest.mark.parametrize(
+    "value",
+    [None, "", "0", 0, "abc", "12,000", "-1", " 400000", "400000\n", "+400000", "400_000", 400000.0, True, False],
+)
+def test_should_format_missing_or_invalid_price_as_none_text(value):
+    assert naver_research.format_price(value) == "없음"
+
+
+@pytest.mark.parametrize("value", ["400000", 400000])
+def test_should_format_positive_price_with_thousands_separator(value):
+    assert naver_research.format_price(value) == "400,000원"
 
 
 def test_should_truncate_pdf_text_to_max_chars():

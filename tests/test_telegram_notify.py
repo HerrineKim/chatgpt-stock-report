@@ -42,6 +42,40 @@ def test_should_group_multiple_reports_on_same_company():
     assert "KB금융 · 3건 · 목표 213,000~235,000원 (하나증권, SK증권, 키움증권)" in text
 
 
+def test_should_say_no_goal_price_for_single_report_without_one():
+    item = {"itemName": "LG화학", "brokerName": "NH투자증권", "opinionText": "", "goalPrice": "0"}
+
+    assert telegram_notify.company_line([item]) == "• LG화학 · 의견 없음 · 목표가 없음 (NH투자증권)"
+
+
+def test_should_show_single_goal_when_grouped_reports_agree():
+    items = [
+        {"itemName": "NAVER", "brokerName": "하나증권", "goalPrice": "300000"},
+        {"itemName": "NAVER", "brokerName": "SK증권", "goalPrice": 300000},
+    ]
+
+    assert telegram_notify.company_line(items) == "• NAVER · 2건 · 목표 300,000원 (하나증권, SK증권)"
+
+
+def test_should_say_no_goal_price_when_no_grouped_report_has_one():
+    items = [
+        {"itemName": "NAVER", "brokerName": "하나증권", "goalPrice": None},
+        {"itemName": "NAVER", "brokerName": "SK증권"},
+    ]
+
+    assert telegram_notify.company_line(items) == "• NAVER · 2건 · 목표가 없음 (하나증권, SK증권)"
+
+
+def test_should_ignore_invalid_goal_prices_when_grouping():
+    items = [
+        {"itemName": "NAVER", "brokerName": "하나증권", "goalPrice": "abc"},
+        {"itemName": "NAVER", "brokerName": "SK증권", "goalPrice": 0},
+        {"itemName": "NAVER", "brokerName": "키움증권", "goalPrice": "300000"},
+    ]
+
+    assert telegram_notify.company_line(items) == "• NAVER · 3건 · 목표 300,000원 (하나증권, SK증권, 키움증권)"
+
+
 def test_should_say_so_when_there_are_no_reports():
     messages = telegram_notify.build_messages("2026.10.31", "", [], "https://link")
 
