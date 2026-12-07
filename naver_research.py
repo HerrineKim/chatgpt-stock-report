@@ -40,10 +40,17 @@ def content_text(item):
     return "\n".join(line.strip() for line in lines if line.strip())
 
 
+def parse_price(value):
+    """목표주가를 양의 정수로 읽는다. 목표주가가 없으면 None."""
+    text = str(value)
+    if text.isdigit() and int(text) > 0:
+        return int(text)
+    return None
+
+
 def format_price(value):
-    if not value or not str(value).isdigit() or int(value) == 0:
-        return "없음"
-    return f"{int(value):,}원"
+    price = parse_price(value)
+    return f"{price:,}원" if price else "없음"
 
 
 def build_report_input(item, pdf_text=None, max_chars=15000):

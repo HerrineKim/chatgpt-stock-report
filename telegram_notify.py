@@ -3,7 +3,7 @@ import time
 
 import requests
 
-from naver_research import format_price
+from naver_research import parse_price
 
 MAX_MESSAGE_LENGTH = 4000  # 텔레그램 한도 4096자에서 여유를 둔다
 
@@ -19,26 +19,25 @@ def to_plain_text(markdown):
     return "\n".join(lines).strip()
 
 
+def goal_text(items):
+    goals = [price for price in (parse_price(i.get("goalPrice")) for i in items) if price]
+    if not goals:
+        return "목표가 없음"
+    low, high = min(goals), max(goals)
+    return f"목표 {low:,}원" if low == high else f"목표 {low:,}~{high:,}원"
+
+
 def report_line(item):
-    goal = format_price(item.get("goalPrice"))
-    goal_text = f"목표 {goal}" if goal != "없음" else "목표가 없음"
     opinion = item.get("opinionText") or "의견 없음"
-    return f"• {item.get('itemName', '')} · {opinion} · {goal_text} ({item.get('brokerName', '')})"
+    return f"• {item.get('itemName', '')} · {opinion} · {goal_text([item])} ({item.get('brokerName', '')})"
 
 
 def company_line(items):
     """같은 종목 리포트 여러 건은 한 줄로 묶어 목표주가 범위를 보여 준다."""
     if len(items) == 1:
         return report_line(items[0])
-    goals = [int(i["goalPrice"]) for i in items if str(i.get("goalPrice", "")).isdigit() and int(i["goalPrice"]) > 0]
-    if not goals:
-        goal_text = "목표가 없음"
-    elif min(goals) == max(goals):
-        goal_text = f"목표 {min(goals):,}원"
-    else:
-        goal_text = f"목표 {min(goals):,}~{max(goals):,}원"
     brokers = ", ".join(i.get("brokerName", "") for i in items)
-    return f"• {items[0].get('itemName', '')} · {len(items)}건 · {goal_text} ({brokers})"
+    return f"• {items[0].get('itemName', '')} · {len(items)}건 · {goal_text(items)} ({brokers})"
 
 
 def group_by_company(reports):
