@@ -1,3 +1,5 @@
+import pytest
+
 import scrap_and_summary
 
 
@@ -16,6 +18,58 @@ def test_should_drop_ticker_code_from_single_company_heading():
     processed = scrap_and_summary.process_and_sort_summaries(["## [해성디에스 (195870)]\n\n본문"])
 
     assert processed[0].splitlines()[0] == "## 해성디에스"
+
+
+def test_should_number_every_report_on_same_company_even_when_llm_decorates_heading(monkeypatch):
+    llm_headings = {
+        "1": "## 에이피알",
+        "2": "## 에이피알 (Issue Comment: 브랜드501 인수 관련)",
+        "3": "## 에이피알 (교보증권 Spot Brief, 2026.11.27)",
+        "4": "## 삼진식품 (0013V0)",
+    }
+    monkeypatch.setattr(
+        scrap_and_summary.llm,
+        "generate",
+        lambda provider, task, prompt, report, api_key=None: f"{llm_headings[report]}\n\n### 핵심 요약\n- 본문",
+    )
+    reports = [({"nid": "1", "itemName": "에이피알"}, "1"), ({"nid": "2", "itemName": "에이피알"}, "2")]
+    reports += [({"nid": "3", "itemName": "에이피알"}, "3"), ({"nid": "4", "itemName": "삼진식품"}, "4")]
+
+    processed = scrap_and_summary.process_and_sort_summaries(
+        scrap_and_summary.summarize_reports(reports, "claude", "key")
+    )
+
+    assert [s.splitlines()[0] for s in processed] == [
+        "## 삼진식품",
+        "## 에이피알 (1)",
+        "## 에이피알 (2)",
+        "## 에이피알 (3)",
+    ]
+
+
+def test_should_replace_llm_heading_with_api_company_name():
+    summary = "## 삼진식품 (0013V0)\n\n### 핵심 요약\n- 본문"
+
+    assert scrap_and_summary.set_company_heading(summary, "삼진식품") == "## 삼진식품\n\n### 핵심 요약\n- 본문"
+
+
+def test_should_replace_only_the_first_heading():
+    summary = "## 삼진식품 (0013V0)\n\n본문\n\n## 참고\n- 확인 필요"
+
+    assert scrap_and_summary.set_company_heading(summary, "삼진식품") == "## 삼진식품\n\n본문\n\n## 참고\n- 확인 필요"
+
+
+def test_should_not_take_subheading_as_company_heading():
+    summary = "### 핵심 요약\n- 본문"
+
+    assert scrap_and_summary.set_company_heading(summary, "삼진식품") == summary
+
+
+@pytest.mark.parametrize("company", [None, ""])
+def test_should_keep_llm_heading_when_api_company_name_is_missing(company):
+    summary = "## 삼진식품 (0013V0)\n\n본문"
+
+    assert scrap_and_summary.set_company_heading(summary, company) == summary
 
 
 def test_should_put_insight_before_company_summaries():
