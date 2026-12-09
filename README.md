@@ -41,6 +41,8 @@ Claude와 OpenAI 모두 TAPLY 게이트웨이(`https://api.songseungwoon.com`)�
 - 2026-10-30 실행 기준으로 리포트 121건을 처리하는 데 약 27분 걸렸습니다.
 
 ## 로컬 실행
+Python 3.12를 씁니다. 버전은 `.python-version`에 적혀 있고, Actions도 같은 버전으로 돕니다.
+
 ```bash
 python -m venv .venv && .venv/bin/pip install -r requirements.txt pytest
 .venv/bin/python -m pytest -q
