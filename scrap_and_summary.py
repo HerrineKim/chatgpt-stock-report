@@ -62,6 +62,17 @@ def normalize_heading(summary):
     return re.sub(r"^##\s*\[?(.+?)\]?[ \t]*$", clean, summary, count=1, flags=re.M)
 
 
+def set_company_heading(summary, company):
+    """첫 ## 제목을 API가 준 종목명으로 바꾼다. 종목명이 없으면 LLM 제목을 그대로 둔다.
+
+    LLM은 제목에 영문이 섞인 종목코드('(0013V0)')나 증권사·설명을 붙이기도 해서,
+    제목에서 회사명을 뽑으면 같은 종목이 서로 다른 회사로 갈려 (1), (2) 번호가 빠진다.
+    """
+    if not company:
+        return summary
+    return re.sub(r"^##(?!#).*$", lambda _: f"## {company}", summary, count=1, flags=re.M)
+
+
 def process_and_sort_summaries(summaries):
     """제목을 정리하고 회사명순으로 정렬한다. 같은 회사가 여러 건이면 제목에 (1), (2)… 번호를 붙인다."""
     items = sorted(
@@ -114,7 +125,8 @@ def summarize_reports(reports, provider, api_key):
     summaries = []
     for item, report in tqdm(reports):
         try:
-            summaries.append(llm.generate(provider, "summary", prompt, report, api_key=api_key))
+            summary = llm.generate(provider, "summary", prompt, report, api_key=api_key)
+            summaries.append(set_company_heading(summary, item.get("itemName")))
         except Exception as e:
             print(f"✗ Summary failed for {item.get('itemName')}: {e}")
 
