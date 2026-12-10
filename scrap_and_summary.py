@@ -15,9 +15,7 @@ import telegram_notify
 
 KST = timezone(timedelta(hours=9))
 AI_LABELS = {"openai": "ChatGPT", "claude": "Claude"}
-# 워크플로 cron이 도는 시각(KST 13:00). GitHub 예약 실행은 몇 시간에서 하루 가까이 늦게 뜨기도 해서
-# (12/1 실행이 12/2 07:17 KST에 떠서 아직 리포트가 없는 12/2를 찾다가 실패했다)
-# 실행 시각이 아니라 "가장 최근에 지난 예약 시각"의 날짜를 대상 날짜로 삼는다.
+# 워크플로 cron 시각(KST 13:00). GitHub 예약 실행은 하루 가까이 늦게 뜨기도 해서 실행 시각 대신 이 시각으로 날짜를 정한다.
 SCHEDULE_HOUR_KST = 13
 
 
@@ -65,8 +63,7 @@ def normalize_heading(summary):
 def set_company_heading(summary, company):
     """첫 ## 제목을 API가 준 종목명으로 바꾼다. 종목명이 없으면 LLM 제목을 그대로 둔다.
 
-    LLM은 제목에 영문이 섞인 종목코드('(0013V0)')나 증권사·설명을 붙이기도 해서,
-    제목에서 회사명을 뽑으면 같은 종목이 서로 다른 회사로 갈려 (1), (2) 번호가 빠진다.
+    LLM 제목에는 종목코드('(0013V0)')나 증권사·설명이 붙기도 해서, 제목으로 묶으면 같은 종목이 갈려 (1), (2) 번호가 빠진다.
     """
     if not company:
         return summary
@@ -176,9 +173,7 @@ def main(args):
 
     reports = collect_reports(day.strftime("%Y-%m-%d"))
     if not reports:
-        # 평일에 0건이면 네이버 쪽 구조가 바뀌었을 수 있다(2025년 말에 그렇게 조용히 0건이 됐다).
-        # 빈 요약을 커밋하고 성공으로 끝내지 않고, 실패로 끝내 워크플로의 실패 알림이 나가게 한다.
-        # 증시 휴장일에도 0건이라 이 알림이 간다. 그날은 무시하면 된다.
+        # 0건은 네이버 API가 조용히 바뀐 신호일 수 있어, 빈 요약을 커밋하지 않고 실패로 끝내 알림을 받는다.
         raise RuntimeError(f"No reports found for {today}. Expected on a market holiday; otherwise check the Naver API.")
     os.makedirs(folder_path, exist_ok=True)
 
