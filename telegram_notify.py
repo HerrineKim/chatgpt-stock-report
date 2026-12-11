@@ -49,6 +49,8 @@ def group_by_company(reports):
 
 def split_text(text, limit=MAX_MESSAGE_LENGTH):
     """줄 경계를 지키며 limit 이하 조각으로 나눈다."""
+    if limit <= 0:
+        raise ValueError("메시지 길이 한도는 양수여야 한다")
     chunks, current = [], ""
     for line in text.splitlines():
         candidate = f"{current}\n{line}" if current else line
@@ -57,6 +59,9 @@ def split_text(text, limit=MAX_MESSAGE_LENGTH):
             current = line
         else:
             current = candidate
+        while len(current) > limit:
+            chunks.append(current[:limit])
+            current = current[limit:]
     if current:
         chunks.append(current)
     return chunks

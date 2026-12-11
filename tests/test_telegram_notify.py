@@ -178,3 +178,22 @@ def test_should_not_retry_on_client_error():
         telegram_notify.send_messages("TOKEN", "123", ["a"], session=session, sleep=lambda _: None)
 
     assert session.calls == 1
+
+
+def test_should_split_single_line_longer_than_telegram_limit():
+    line = "가" * (telegram_notify.MAX_MESSAGE_LENGTH + 1)
+
+    messages = telegram_notify.split_text(line)
+
+    assert all(len(message) <= telegram_notify.MAX_MESSAGE_LENGTH for message in messages)
+    assert "".join(messages) == line
+
+
+def test_should_keep_digest_deliverable_with_an_oversized_insight_line():
+    insight = "가" * (telegram_notify.MAX_MESSAGE_LENGTH + 1)
+
+    messages = telegram_notify.build_messages("2026.12.11", insight, REPORTS, "https://link")
+
+    assert all(len(message) <= telegram_notify.MAX_MESSAGE_LENGTH for message in messages)
+    assert "".join(messages).count("가") == len(insight)
+    assert "https://link" in messages[-1]
