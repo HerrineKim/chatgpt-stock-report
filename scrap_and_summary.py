@@ -167,7 +167,7 @@ def write_outputs(today, folder_path, report_markdown):
 
 
 def main(args):
-    day = target_date(datetime.now(KST), getattr(args, "date", ""))
+    day = target_date(datetime.now(KST), args.date)
     today = day.strftime("%Y.%m.%d")
     folder_path = today.replace(".", "/")
 

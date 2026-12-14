@@ -139,7 +139,9 @@ def test_should_stop_before_writing_anything_when_no_reports_are_collected(monke
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(scrap_and_summary, "collect_reports", lambda day: [])
-    args = SimpleNamespace(provider="claude", api_key="k", telegram_token="", telegram_chat_id="", github_repo="o/r")
+    args = SimpleNamespace(
+        provider="claude", api_key="k", date="", telegram_token="", telegram_chat_id="", github_repo="o/r"
+    )
 
     with pytest.raises(RuntimeError, match="No reports"):
         scrap_and_summary.main(args)
