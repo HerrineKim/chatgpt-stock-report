@@ -101,6 +101,8 @@ def test_should_post_each_message_to_chat():
             sent.append((url, json))
 
             class R:
+                status_code = 200
+
                 def raise_for_status(self):
                     pass
 
