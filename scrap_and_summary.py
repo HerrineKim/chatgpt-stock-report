@@ -209,8 +209,8 @@ if __name__ == "__main__":
         "--github_repo", type=str, default=os.environ.get("GITHUB_REPOSITORY", "HerrineKim/chatgpt_stock_report")
     )
     args = parser.parse_args()
-    args.api_key = args.api_key or os.environ.get(llm.API_KEY_ENV[args.provider], "")
+    args.api_key = args.api_key or os.environ.get(llm.API_KEY_ENV, "")
     if not args.api_key:
-        parser.error(f"{llm.API_KEY_ENV[args.provider]} is not set for provider '{args.provider}'")
+        parser.error(f"{llm.API_KEY_ENV} is not set for provider '{args.provider}'")
 
     main(args)

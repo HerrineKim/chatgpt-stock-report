@@ -86,8 +86,8 @@ def test_should_raise_when_claude_refuses():
         llm.generate("claude", "summary", "s", "u", client=FakeAnthropic(stop_reason="refusal"))
 
 
-def test_should_read_api_key_env_name_per_provider():
-    assert llm.API_KEY_ENV == {"openai": "TAPLY_API_KEY", "claude": "TAPLY_API_KEY"}
+def test_should_read_gateway_api_key_from_taply_env():
+    assert llm.API_KEY_ENV == "TAPLY_API_KEY"
 
 
 def test_should_send_openai_calls_through_gateway():
