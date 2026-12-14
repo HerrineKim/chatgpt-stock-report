@@ -95,7 +95,7 @@ def post_with_retry(session, url, payload, sleep=time.sleep):
                 raise
             print(f"Telegram 발송 재시도 {attempt}/{len(RETRY_DELAYS)}: {error}")
         else:
-            status = getattr(response, "status_code", 200)
+            status = response.status_code
             if delay is None or not (status == 429 or status >= 500):
                 response.raise_for_status()
                 return response
