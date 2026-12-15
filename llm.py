@@ -12,7 +12,7 @@ MODELS = {
     "claude": {"summary": "claude-haiku-5-5", "insight": "claude-haiku-5-5"},
 }
 # 두 제공사 모두 TAPLY 게이트웨이를 거치므로 키 하나로 부른다.
-API_KEY_ENV = {"openai": "TAPLY_API_KEY", "claude": "TAPLY_API_KEY"}
+API_KEY_ENV = "TAPLY_API_KEY"
 GATEWAY_BASE_URL = {
     "openai": "https://api.songseungwoon.com/v1",
     "claude": "https://api.songseungwoon.com",
