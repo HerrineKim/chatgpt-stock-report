@@ -199,3 +199,15 @@ def test_should_keep_digest_deliverable_with_an_oversized_insight_line():
     assert all(len(message) <= telegram_notify.MAX_MESSAGE_LENGTH for message in messages)
     assert "".join(messages).count("가") == len(insight)
     assert "https://link" in messages[-1]
+
+
+def test_should_keep_bot_token_out_of_retry_logs(capsys):
+    failure = requests.exceptions.ConnectionError("failed at /botTEST_TOKEN/sendMessage")
+    session = FlakySession([failure, 200])
+
+    telegram_notify.send_messages("TEST_TOKEN", "123", ["a"], session=session, sleep=lambda _: None)
+
+    output = capsys.readouterr().out
+    assert "TEST_TOKEN" not in output
+    assert "ConnectionError" in output
+    assert session.calls == 2

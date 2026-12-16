@@ -93,7 +93,7 @@ def post_with_retry(session, url, payload, sleep=time.sleep):
         except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as error:
             if delay is None:
                 raise
-            print(f"Telegram 발송 재시도 {attempt}/{len(RETRY_DELAYS)}: {error}")
+            print(f"Telegram 발송 재시도 {attempt}/{len(RETRY_DELAYS)}: {type(error).__name__}")
         else:
             status = response.status_code
             if delay is None or not (status == 429 or status >= 500):
