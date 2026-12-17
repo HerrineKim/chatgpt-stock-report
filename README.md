@@ -36,7 +36,7 @@ Claude와 OpenAI 모두 TAPLY 게이트웨이(`https://api.songseungwoon.com`)�
 | `claude` | claude-haiku-5-5 | claude-haiku-5-5 |
 | `openai` | gpt-6-luna | gpt-6.2-sol |
 
-- 한 번만 다른 AI로 돌리려면 Actions → Scraper & Summary → Run workflow에서 provider를 고릅니다.
+- 한 번만 다른 AI로 돌리는 방법은 [수동 실행](#수동-실행)을 봅니다.
 - 모델은 `llm.py`의 `MODELS`에서 바꿉니다.
 - 2026-10-30 실행 기준으로 리포트 121건을 처리하는 데 약 27분 걸렸습니다.
 
@@ -50,6 +50,26 @@ AI_PROVIDER=claude TAPLY_API_KEY=... TELEGRAM_BOT_TOKEN=... TELEGRAM_CHAT_ID=...
 ```
 텔레그램 값을 빼면 발송 없이 요약 파일만 만듭니다.
 
+## 수동 실행
+Actions → Scraper & Summary → Run workflow에서 아래 입력을 정합니다. 비워 두면 괄호 안의 값을 씁니다.
+
+| 입력 | 뜻 |
+| --- | --- |
+| `provider` | 요약에 쓸 AI (`AI_PROVIDER` 변수, 그것도 없으면 `openai`) |
+| `date` | 요약할 날짜 `YYYY-MM-DD` (가장 최근 예약 실행일, KST 13:00 기준) |
+
+지난 날짜를 다시 요약하려면 `date`에 그 날짜를 적습니다. 로컬에서는 `--date` 인자나 `REPORT_DATE` 환경 변수로 같은 값을 넘깁니다.
+
+## 문제 해결
+| 로그나 증상 | 뜻과 할 일 |
+| --- | --- |
+| `No reports found for ...` | 그날 수집한 리포트가 0건이라 실패로 끝났습니다. 증시 휴장일이면 정상입니다. 평일이면 네이버 리서치 API가 바뀌었는지 `naver_research.py`를 확인합니다. |
+| `✗ Summary failed for ...` | 그 리포트 하나만 건너뛰고 나머지는 계속 처리합니다. 여러 건이면 `TAPLY_API_KEY`와 모델 접근 권한을 확인합니다. |
+| `All summaries failed` | 리포트 요약이 전부 실패해 요약 파일을 만들지 않고 실패로 끝났습니다. API 키와 모델 접근 권한을 확인합니다. |
+| `Gateway blocked` | 게이트웨이 앞 Cloudflare가 막아 제공사 API로 넘어간 것입니다. 직접 호출 키(`ANTHROPIC_API_KEY` 또는 `OPEN_API_KEY`)가 없으면 그 실행은 실패합니다. |
+| `Failed to generate market insight` | 시장 인사이트만 빠집니다. 요약은 인사이트 없이 저장되고 발송됩니다. |
+| 요약은 커밋됐는데 텔레그램이 안 옴 | 발송은 최대 4번 시도합니다(429·5xx·타임아웃·연결 오류에 재시도). 그래도 실패하면 실패 알림이 가고, 요약본은 그대로 남습니다. `TELEGRAM_BOT_TOKEN`과 `TELEGRAM_CHAT_ID`를 확인합니다. |
+
 ## 파일
 | 파일 | 역할 |
 | --- | --- |
@@ -59,5 +79,7 @@ AI_PROVIDER=claude TAPLY_API_KEY=... TELEGRAM_BOT_TOKEN=... TELEGRAM_CHAT_ID=...
 | `telegram_notify.py` | 텔레그램 메시지 만들기와 발송 |
 | `report_index.py` | 이 README의 최신 리포트 링크 갱신 |
 | `prompt.txt`, `insight_prompt.txt` | 요약·인사이트 프롬프트 |
+| `.github/workflows/python-app.yml` | 평일 13:00(KST) 스케줄, 실행·커밋·실패 알림 단계 |
+| `tests/` | pytest 테스트. CI가 `python -m pytest -q`로 돌립니다 |
 
 변경 이력은 [0_PROJECT.md](0_PROJECT.md)에 있습니다.
