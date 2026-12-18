@@ -125,6 +125,27 @@ def test_should_return_none_when_pdf_download_fails():
     assert scrap_and_summary.extract_text_from_pdf("https://pdf", session=FailingSession()) is None
 
 
+def test_should_keep_report_in_list_when_pdf_download_fails():
+    class SessionWithBrokenPdf:
+        def get(self, url, params=None, headers=None, timeout=None):
+            class R:
+                def raise_for_status(self):
+                    pass
+
+                def json(self):
+                    if url.endswith("/company"):
+                        return {"items": [{"nid": "1", "itemName": "A"}], "hasNext": False}
+                    return {"attachUrl": "https://pdf"}
+
+            if url == "https://pdf":
+                raise OSError("pdf down")
+            return R()
+
+    reports = scrap_and_summary.collect_reports("2026-12-18", session=SessionWithBrokenPdf())
+
+    assert [item["nid"] for item, _ in reports] == ["1"]
+
+
 def test_should_stop_when_every_summary_fails(monkeypatch):
     import pytest
 
