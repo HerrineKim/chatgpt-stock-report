@@ -93,18 +93,18 @@ def process_and_sort_summaries(summaries):
     return processed
 
 
-def collect_reports(day):
+def collect_reports(day, session=requests):
     """day(YYYY-MM-DD)의 종목 리포트를 모아 (메타데이터, LLM 입력 본문) 목록으로 돌려준다."""
-    items = naver_research.fetch_company_reports(day)
+    items = naver_research.fetch_company_reports(day, session=session)
     print(f"Found {len(items)} reports for {day}")
 
     reports = []
     for item in tqdm(items):
         pdf_text = None
         try:
-            pdf_url = naver_research.fetch_attach_url(item["nid"])
+            pdf_url = naver_research.fetch_attach_url(item["nid"], session=session)
             if pdf_url:
-                pdf_text = extract_text_from_pdf(pdf_url)
+                pdf_text = extract_text_from_pdf(pdf_url, session=session)
         except requests.RequestException as e:
             print(f"✗ Failed to fetch detail {item['nid']}: {e}")
         reports.append((item, naver_research.build_report_input(item, pdf_text)))
@@ -159,11 +159,7 @@ def write_outputs(today, folder_path, report_markdown):
     with open(os.path.join(folder_path, "README.md"), "w", encoding="utf-8") as file:
         file.write(report_markdown)
 
-    # 루트 README는 프로젝트 소개라서 최신 리포트 링크 구간만 바꾼다
-    with open("README.md", encoding="utf-8") as file:
-        readme = file.read()
-    with open("README.md", "w", encoding="utf-8") as file:
-        file.write(report_index.update_latest(readme, today, folder_path))
+    report_index.update_latest_file(today, folder_path)
 
 
 def main(args):
