@@ -1,3 +1,8 @@
+import os
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
 
 import scrap_and_summary
@@ -166,3 +171,20 @@ def test_should_use_explicit_date_when_given():
 
     now = datetime(2026, 12, 2, 7, 17, tzinfo=scrap_and_summary.KST)
     assert scrap_and_summary.target_date(now, "2026-11-30").date().isoformat() == "2026-11-30"
+
+
+def test_should_write_korean_report_as_utf8_even_when_locale_is_ascii(tmp_path):
+    (tmp_path / "2026" / "12" / "18").mkdir(parents=True)
+    (tmp_path / "README.md").write_text("# 프로젝트\n", encoding="utf-8")
+    script = "import scrap_and_summary as s\ns.write_outputs('2026.12.18', '2026/12/18', '# 한글 리포트')\n"
+    env = {
+        **os.environ,
+        "PYTHONPATH": str(Path(scrap_and_summary.__file__).resolve().parent),
+        "LC_ALL": "C",
+        "PYTHONUTF8": "0",
+        "PYTHONCOERCECLOCALE": "0",
+    }
+
+    subprocess.run([sys.executable, "-c", script], cwd=tmp_path, env=env, check=True)
+
+    assert (tmp_path / "2026" / "12" / "18" / "README.md").read_bytes() == "# 한글 리포트".encode("utf-8")
