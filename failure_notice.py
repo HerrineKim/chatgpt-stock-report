@@ -31,6 +31,8 @@ def reason(log):
             return f"HTTP {match[1]}"
         if match := re.search(r"\b(ConnectionError|ReadTimeout|TimeoutError|ValueError|ModuleNotFoundError|PermissionError):", line):
             return match[1]
+        if line.startswith("error: failed to push some refs"):
+            continue
         if re.match(r"^(?:fatal|error|ERROR|[\w.]+(?:Error|Exception)):", line):
             break
     return ""

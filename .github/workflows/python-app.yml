@@ -54,7 +54,7 @@ jobs:
         TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       run: |
         exec > >(tee "$RUNNER_TEMP/run.log") 2>&1
-        python scrap_and_summary.py
+        python -u scrap_and_summary.py
     - name: Commits
       id: commit
       # 요약 파일은 텔레그램 발송 전에 저장되므로, 발송이 실패해도 커밋한다
