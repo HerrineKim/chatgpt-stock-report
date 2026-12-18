@@ -159,11 +159,7 @@ def write_outputs(today, folder_path, report_markdown):
     with open(os.path.join(folder_path, "README.md"), "w", encoding="utf-8") as file:
         file.write(report_markdown)
 
-    # 루트 README는 프로젝트 소개라서 최신 리포트 링크 구간만 바꾼다
-    with open("README.md", encoding="utf-8") as file:
-        readme = file.read()
-    with open("README.md", "w", encoding="utf-8") as file:
-        file.write(report_index.update_latest(readme, today, folder_path))
+    report_index.update_latest_file(today, folder_path)
 
 
 def main(args):

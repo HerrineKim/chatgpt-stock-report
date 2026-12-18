@@ -19,3 +19,15 @@ def test_should_append_the_section_when_markers_are_missing():
     assert text.startswith("# 프로젝트\n")
     assert "<!-- latest-report:start -->" in text
     assert "[2026.10.30 리포트](2026/10/30/README.md)" in text
+
+
+def test_should_rewrite_root_readme_file_as_utf8(tmp_path):
+    path = tmp_path / "README.md"
+    path.write_text(README, encoding="utf-8")
+
+    report_index.update_latest_file("2026.10.30", "2026/10/30", path=path)
+
+    text = path.read_text(encoding="utf-8")
+    assert "[2026.10.30 리포트](2026/10/30/README.md)" in text
+    assert "예전 링크" not in text
+    assert text.endswith("<!-- latest-report:end -->\n\n## 설정\n")
