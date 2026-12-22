@@ -190,7 +190,7 @@ def main(args):
         print(f"Sent {len(messages)} Telegram message(s)")
 
 
-if __name__ == "__main__":
+def build_parser():
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--provider", choices=sorted(llm.MODELS), default=os.environ.get("AI_PROVIDER") or "openai"
@@ -204,6 +204,11 @@ if __name__ == "__main__":
     parser.add_argument(
         "--github_repo", type=str, default=os.environ.get("GITHUB_REPOSITORY", "HerrineKim/chatgpt_stock_report")
     )
+    return parser
+
+
+if __name__ == "__main__":
+    parser = build_parser()
     args = parser.parse_args()
     args.api_key = args.api_key or os.environ.get(llm.API_KEY_ENV, "")
     if not args.api_key:
