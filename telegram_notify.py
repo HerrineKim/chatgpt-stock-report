@@ -3,7 +3,7 @@ import time
 
 import requests
 
-from naver_research import parse_price
+from naver_research import format_amount, parse_price
 
 MAX_MESSAGE_LENGTH = 4000  # 텔레그램 한도 4096자에서 여유를 둔다
 
@@ -24,7 +24,9 @@ def goal_text(items):
     if not goals:
         return "목표가 없음"
     low, high = min(goals), max(goals)
-    return f"목표 {low:,}원" if low == high else f"목표 {low:,}~{high:,}원"
+    if low == high:
+        return f"목표 {format_amount(low)}원"
+    return f"목표 {format_amount(low)}~{format_amount(high)}원"
 
 
 def report_line(item):
