@@ -209,3 +209,11 @@ def test_should_write_korean_report_as_utf8_even_when_locale_is_ascii(tmp_path):
     subprocess.run([sys.executable, "-c", script], cwd=tmp_path, env=env, check=True)
 
     assert (tmp_path / "2026" / "12" / "18" / "README.md").read_bytes() == "# 한글 리포트".encode("utf-8")
+
+
+def test_should_default_github_repo_to_this_repository_when_env_is_unset(monkeypatch):
+    monkeypatch.delenv("GITHUB_REPOSITORY", raising=False)
+
+    args = scrap_and_summary.build_parser().parse_args([])
+
+    assert args.github_repo == "HerrineKim/chatgpt-stock-report"

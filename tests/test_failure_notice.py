@@ -1,6 +1,7 @@
 import os
 import shlex
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -65,6 +66,8 @@ def test_run_command_preserves_final_failure(tmp_path, failure, detail):
     with (tmp_path / "run.log").open("w") as log:
         env = os.environ.copy()
         env.pop("PYTHONUNBUFFERED", None)
+        # 워크플로 명령의 python이 이 테스트를 돌리는 인터프리터를 가리키도록 한다(venv를 활성화하지 않은 로컬 실행용).
+        env["PATH"] = os.pathsep.join([str(Path(sys.executable).parent), env.get("PATH", "")])
         result = subprocess.run(
             shlex.split(command), cwd=tmp_path, env=env, stdout=log, stderr=subprocess.STDOUT
         )
