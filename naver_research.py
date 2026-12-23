@@ -48,9 +48,14 @@ def parse_price(value):
     return None
 
 
+def format_amount(price):
+    """원 단위 금액을 천 단위 구분 기호로 쓴다. 원 글자는 붙이지 않는다."""
+    return f"{price:,}"
+
+
 def format_price(value):
     price = parse_price(value)
-    return f"{price:,}원" if price else "없음"
+    return f"{format_amount(price)}원" if price else "없음"
 
 
 def build_report_input(item, pdf_text=None, max_chars=15000):
