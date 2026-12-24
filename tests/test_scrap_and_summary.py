@@ -25,6 +25,23 @@ def test_should_drop_ticker_code_from_single_company_heading():
     assert processed[0].splitlines()[0] == "## 해성디에스"
 
 
+def test_should_keep_company_name_when_heading_has_bracket_and_title_text():
+    processed = scrap_and_summary.process_and_sort_summaries(["## [삼성전자] 목표가 상향\n\n본문"])
+
+    assert processed[0].splitlines()[0] == "## 삼성전자"
+
+
+def test_should_number_same_company_when_bracketed_headings_carry_titles():
+    summaries = [
+        "## [삼성전자] 실적 개선\n\n본문 A",
+        "## [삼성전자] 목표가 상향\n\n본문 B",
+    ]
+
+    processed = scrap_and_summary.process_and_sort_summaries(summaries)
+
+    assert [s.splitlines()[0] for s in processed] == ["## 삼성전자 (1)", "## 삼성전자 (2)"]
+
+
 def test_should_number_every_report_on_same_company_even_when_llm_decorates_heading(monkeypatch):
     llm_headings = {
         "1": "## 에이피알",

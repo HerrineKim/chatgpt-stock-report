@@ -52,12 +52,13 @@ def extract_company_name(summary_text):
 
 
 def normalize_heading(summary):
-    """첫 ## 제목을 '## 회사명'으로 맞춘다. 대괄호와 종목코드 괄호('(112610)')는 뗀다."""
+    """첫 ## 제목을 '## 회사명'으로 맞춘다. 대괄호 안의 이름만 남기고(뒤의 제목은 뗀다), 종목코드 괄호('(112610)')도 뗀다."""
     def clean(match):
-        name = re.sub(r"\s*\([^)]*\d{6}[^)]*\)", "", match.group(1)).strip()
+        name = match.group(1) if match.group(1) is not None else match.group(2)
+        name = re.sub(r"\s*\([^)]*\d{6}[^)]*\)", "", name).strip()
         return f"## {name}"
 
-    return re.sub(r"^##\s*\[?(.+?)\]?[ \t]*$", clean, summary, count=1, flags=re.M)
+    return re.sub(r"^##[ \t]*(?:\[([^\]\n]+)\][^\n]*|(.+?))[ \t]*$", clean, summary, count=1, flags=re.M)
 
 
 def set_company_heading(summary, company):
