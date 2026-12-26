@@ -45,6 +45,21 @@ def test_should_drop_only_ticker_code_parentheses_from_heading(heading, expected
     assert processed[0].splitlines()[0] == expected
 
 
+@pytest.mark.parametrize(
+    "summary, expected",
+    [
+        ("## [삼성전자]\n\n본문", "삼성전자"),
+        ("## 삼성전자\n\n본문", "삼성전자"),
+        ("## [속보] 삼성전자\n\n### 투자 포인트\n- 본문", "[속보] 삼성전자"),
+        ("### 투자 포인트\n\n## 삼성전자\n본문", "삼성전자"),
+        ("### 투자 포인트\n- 본문", "Unknown"),
+        ("## [ ]\n\n### 투자 포인트", "[ ]"),
+    ],
+)
+def test_should_read_company_name_only_from_first_company_heading(summary, expected):
+    assert scrap_and_summary.extract_company_name(summary) == expected
+
+
 def test_should_not_turn_subheading_into_company_heading():
     summary = "### 핵심 요약\n- 본문"
 
