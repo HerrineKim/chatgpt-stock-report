@@ -18,7 +18,7 @@ AI_LABELS = {"openai": "ChatGPT", "claude": "Claude"}
 # 워크플로 cron 시각(KST 13:00). GitHub 예약 실행은 하루 가까이 늦게 뜨기도 해서 실행 시각 대신 이 시각으로 날짜를 정한다.
 SCHEDULE_HOUR_KST = 13
 NON_COMPANY_LABELS = {"산업", "속보"}
-TICKER_CODE = r"[0-9]{4}[0-9A-Z]{2}"
+TICKER_CODE = r"(?:[A-Z]+:)?[0-9]{4}(?:[0-9][0-9A-Z]|[A-Z][0-9])"
 FIRST_COMPANY_HEADING = re.compile(r"^##(?!#)[ \t]*([^\r\n]*?)[ \t]*(?=\r?$)", flags=re.M)
 TICKER_PARENTHESES = rf"\s*\((?:{TICKER_CODE}|[^)]*\d{{6}}[^)]*)\)"
 
