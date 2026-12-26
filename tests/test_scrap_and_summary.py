@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import requests
 
 import scrap_and_summary
 
@@ -161,6 +162,27 @@ def test_should_keep_report_in_list_when_pdf_download_fails():
     reports = scrap_and_summary.collect_reports("2026-12-18", session=SessionWithBrokenPdf())
 
     assert [item["nid"] for item, _ in reports] == ["1"]
+
+
+@pytest.mark.parametrize("detail_body", ["{", "null", "[]", "{}", '{"attachUrl": null}'])
+def test_should_collect_next_report_when_detail_response_is_not_a_usable_object(detail_body):
+    def real_response(body):
+        response = requests.Response()
+        response.status_code = 200
+        response._content = body.encode()
+        return response
+
+    class SessionWithBadFirstDetail:
+        def get(self, url, params=None, headers=None, timeout=None):
+            if url.endswith("/company"):
+                return real_response('{"items": [{"nid": "1"}, {"nid": "2"}], "hasNext": false}')
+            if url.endswith("/1"):
+                return real_response(detail_body)
+            return real_response('{"attachUrl": null}')
+
+    reports = scrap_and_summary.collect_reports("2026-12-18", session=SessionWithBadFirstDetail())
+
+    assert [item["nid"] for item, _ in reports] == ["1", "2"]
 
 
 def test_should_stop_when_every_summary_fails(monkeypatch):

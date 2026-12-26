@@ -25,10 +25,13 @@ def fetch_company_reports(day, session=requests):
 
 
 def fetch_attach_url(nid, session=requests):
-    """리포트 상세에서 PDF 첨부 URL을 가져온다. 없으면 None."""
+    """리포트 상세에서 PDF 첨부 URL을 가져온다. 없으면 None. 응답이 JSON 객체가 아니면 InvalidJSONError."""
     response = session.get(f"{API_BASE}/company/{nid}", headers=HEADERS, timeout=30)
     response.raise_for_status()
-    return response.json().get("attachUrl")
+    detail = response.json()
+    if not isinstance(detail, dict):
+        raise requests.exceptions.InvalidJSONError(f"Detail {nid} is not a JSON object: {type(detail).__name__}")
+    return detail.get("attachUrl")
 
 
 def content_text(item):
