@@ -119,6 +119,41 @@ def test_should_number_repeated_label_heading_on_the_heading_line():
     assert all(s.count("(1)") + s.count("(2)") == 1 for s in processed)
 
 
+@pytest.mark.parametrize(
+    "summary, expected",
+    [
+        (
+            "### 삼성전자 전망\n## 삼성전자\n본문",
+            ["### 삼성전자 전망\n## 삼성전자 (1)\n본문", "### 삼성전자 전망\n## 삼성전자 (2)\n본문"],
+        ),
+        (
+            "### [속보] 삼성전자\n## [속보] 삼성전자",
+            ["### [속보] 삼성전자\n## [속보] 삼성전자 (1)", "### [속보] 삼성전자\n## [속보] 삼성전자 (2)"],
+        ),
+        (
+            "## [속보] 삼성전자\r\n\r\n본문",
+            ["## [속보] 삼성전자 (1)\r\n\r\n본문", "## [속보] 삼성전자 (2)\r\n\r\n본문"],
+        ),
+    ],
+)
+def test_should_number_only_the_company_heading_line_when_same_summary_repeats(summary, expected):
+    assert scrap_and_summary.process_and_sort_summaries([summary, summary]) == expected
+
+
+def test_should_group_crlf_heading_with_lf_heading_of_same_company():
+    summaries = ["## [속보] 삼성전자\r\n본문 A", "## [속보] 삼성전자\n본문 B"]
+
+    processed = scrap_and_summary.process_and_sort_summaries(summaries)
+
+    assert processed == ["## [속보] 삼성전자 (1)\r\n본문 A", "## [속보] 삼성전자 (2)\n본문 B"]
+
+
+def test_should_leave_untitled_heading_unnumbered_when_it_repeats():
+    summaries = ["## \n본문 A", "## \n본문 B"]
+
+    assert scrap_and_summary.process_and_sort_summaries(summaries) == summaries
+
+
 def test_should_number_every_report_on_same_company_even_when_llm_decorates_heading(monkeypatch):
     llm_headings = {
         "1": "## 에이피알",

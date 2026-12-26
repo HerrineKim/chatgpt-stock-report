@@ -19,7 +19,7 @@ AI_LABELS = {"openai": "ChatGPT", "claude": "Claude"}
 SCHEDULE_HOUR_KST = 13
 NON_COMPANY_LABELS = {"산업", "속보"}
 TICKER_CODE = r"[0-9]{4}[0-9A-Z]{2}"
-FIRST_COMPANY_HEADING = re.compile(r"^##(?!#)[ \t]*(.*?)[ \t]*$", flags=re.M)
+FIRST_COMPANY_HEADING = re.compile(r"^##(?!#)[ \t]*([^\r\n]*?)[ \t]*(?=\r?$)", flags=re.M)
 TICKER_PARENTHESES = rf"\s*\((?:{TICKER_CODE}|[^)]*\d{{6}}[^)]*)\)"
 
 
@@ -78,6 +78,14 @@ def set_company_heading(summary, company):
     return re.sub(r"^##(?!#).*$", lambda _: f"## {company}", summary, count=1, flags=re.M)
 
 
+def number_company_heading(summary, number):
+    heading = FIRST_COMPANY_HEADING.search(summary)
+    if not heading or not heading.group(1):
+        return summary
+    end = heading.end(1)
+    return f"{summary[:end]} ({number}){summary[end:]}"
+
+
 def process_and_sort_summaries(summaries):
     """제목을 정리하고 회사명순으로 정렬한다. 같은 회사가 여러 건이면 제목에 (1), (2)… 번호를 붙인다."""
     items = sorted(
@@ -91,12 +99,7 @@ def process_and_sort_summaries(summaries):
     for company, content in items:
         seen[company] += 1
         if totals[company] > 1:
-            content = re.sub(
-                r"(##\s*\[?)(" + re.escape(company) + r")(\]?)",
-                rf"\1\2 ({seen[company]})\3",
-                content,
-                count=1,
-            )
+            content = number_company_heading(content, seen[company])
         processed.append(content)
     return processed
 
