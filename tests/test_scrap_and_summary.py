@@ -43,6 +43,36 @@ def test_should_number_same_company_when_bracketed_headings_carry_titles():
     assert [s.splitlines()[0] for s in processed] == ["## 삼성전자 (1)", "## 삼성전자 (2)"]
 
 
+@pytest.mark.parametrize(
+    "heading",
+    ["## [ ] 삼성전자", "## [005930] 삼성전자", "## [(005930)] 삼성전자", "## [속보] 삼성전자", "## [산업] 반도체"],
+)
+def test_should_keep_heading_line_when_bracket_does_not_hold_company_name(heading):
+    processed = scrap_and_summary.process_and_sort_summaries([f"{heading}\n\n### 투자 포인트\n- 본문"])
+
+    assert processed[0].splitlines()[0] == heading
+
+
+def test_should_keep_bracketed_label_headings_as_separate_companies():
+    summaries = [
+        "## [속보] 현대차\n\n### 투자 포인트\n- 본문 A",
+        "## [속보] 삼성전자\n\n### 투자 포인트\n- 본문 B",
+    ]
+
+    processed = scrap_and_summary.process_and_sort_summaries(summaries)
+
+    assert [s.splitlines()[0] for s in processed] == ["## [속보] 삼성전자", "## [속보] 현대차"]
+
+
+def test_should_number_repeated_label_heading_on_the_heading_line():
+    summaries = ["## [속보] 삼성전자\n\n### 투자 포인트\n- 본문 A", "## [속보] 삼성전자\n\n### 투자 포인트\n- 본문 B"]
+
+    processed = scrap_and_summary.process_and_sort_summaries(summaries)
+
+    assert [s.splitlines()[0] for s in processed] == ["## [속보] 삼성전자 (1)", "## [속보] 삼성전자 (2)"]
+    assert all(s.count("(1)") + s.count("(2)") == 1 for s in processed)
+
+
 def test_should_number_every_report_on_same_company_even_when_llm_decorates_heading(monkeypatch):
     llm_headings = {
         "1": "## 에이피알",

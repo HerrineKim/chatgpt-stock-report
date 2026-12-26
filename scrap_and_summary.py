@@ -17,6 +17,7 @@ KST = timezone(timedelta(hours=9))
 AI_LABELS = {"openai": "ChatGPT", "claude": "Claude"}
 # 워크플로 cron 시각(KST 13:00). GitHub 예약 실행은 하루 가까이 늦게 뜨기도 해서 실행 시각 대신 이 시각으로 날짜를 정한다.
 SCHEDULE_HOUR_KST = 13
+NON_COMPANY_LABELS = {"산업", "속보"}
 
 
 def target_date(now_kst, date_arg=""):
@@ -39,23 +40,26 @@ def extract_text_from_pdf(pdf_url, session=requests):
 
 
 def extract_company_name(summary_text):
-    """'## [회사명]' 제목에서 회사명을 꺼낸다. 없으면 'Unknown'."""
-    match = re.search(r"##\s*\[?([^\]]+?)\]?(?:\s*\n|$)", summary_text)
-    if match:
-        return match.group(1).strip()
+    """첫 ## 제목 줄에서 회사명을 꺼낸다. '## [회사명]'이면 대괄호를 벗기고, 제목이 없으면 'Unknown'."""
+    heading = re.search(r"^##(?!#)[ \t]*(.*?)[ \t]*$", summary_text, flags=re.M)
+    if not heading:
+        return "Unknown"
 
-    match = re.search(r"##\s+(.+?)(?:\s*\n|$)", summary_text)
-    if match:
-        return match.group(1).strip()
-
-    return "Unknown"
+    title = heading.group(1)
+    bracketed = re.fullmatch(r"\[?([^\]]+?)\]?", title)
+    return (bracketed.group(1).strip() if bracketed else title) or title or "Unknown"
 
 
 def normalize_heading(summary):
-    """첫 ## 제목을 '## 회사명'으로 맞춘다. 대괄호 안의 이름만 남기고(뒤의 제목은 뗀다), 종목코드 괄호('(112610)')도 뗀다."""
+    """첫 ## 제목을 '## 회사명'으로 맞춘다. 대괄호 안의 이름만 남기고(뒤의 제목은 뗀다), 종목코드 괄호('(112610)')도 뗀다.
+
+    대괄호 안이 회사명이 아니면(빈 값, 분류어, 종목코드뿐) 제목 줄을 그대로 둔다.
+    """
     def clean(match):
         name = match.group(1) if match.group(1) is not None else match.group(2)
         name = re.sub(r"\s*\([^)]*\d{6}[^)]*\)", "", name).strip()
+        if not name or name in NON_COMPANY_LABELS or re.fullmatch(r"\d{6}", name):
+            return match.group(0)
         return f"## {name}"
 
     return re.sub(r"^##[ \t]*(?:\[([^\]\n]+)\][^\n]*|(.+?))[ \t]*$", clean, summary, count=1, flags=re.M)
