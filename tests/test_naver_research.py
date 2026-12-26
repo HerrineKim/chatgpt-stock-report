@@ -1,4 +1,5 @@
 import pytest
+import requests
 
 import naver_research
 
@@ -95,3 +96,11 @@ def test_should_read_attach_url_from_detail():
     session = FakeSession(pages=[], details={"97383": {"attachUrl": "https://x/a.pdf"}})
 
     assert naver_research.fetch_attach_url("97383", session=session) == "https://x/a.pdf"
+
+
+@pytest.mark.parametrize("detail", [None, [], "text", 3])
+def test_should_raise_invalid_json_error_when_detail_is_not_an_object(detail):
+    session = FakeSession(pages=[], details={"1": detail})
+
+    with pytest.raises(requests.exceptions.InvalidJSONError):
+        naver_research.fetch_attach_url("1", session=session)

@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import requests
 
 import scrap_and_summary
 
@@ -23,6 +24,137 @@ def test_should_drop_ticker_code_from_single_company_heading():
     processed = scrap_and_summary.process_and_sort_summaries(["## [해성디에스 (195870)]\n\n본문"])
 
     assert processed[0].splitlines()[0] == "## 해성디에스"
+
+
+@pytest.mark.parametrize(
+    "heading, expected",
+    [
+        ("## [삼성전자(0013V0)] 실적", "## 삼성전자"),
+        ("## 삼성전자 (00104K)", "## 삼성전자"),
+        ("## 삼성전자 (005930)", "## 삼성전자"),
+        ("## 삼성전자 (KRX:005930)", "## 삼성전자"),
+        ("## 삼성전자 (KRX:0013V0)", "## 삼성전자"),
+        ("## 채비 (0011T0)", "## 채비"),
+        ("## 삼성전자 (2026FY)", "## 삼성전자 (2026FY)"),
+        ("## 삼성전자(주)", "## 삼성전자(주)"),
+        ("## [삼성전자 (SAMSUNG)]", "## 삼성전자 (SAMSUNG)"),
+        ("## 포스코 (POSCO1)", "## 포스코 (POSCO1)"),
+        ("## 에이비엘 (ABL)", "## 에이비엘 (ABL)"),
+    ],
+)
+def test_should_drop_only_ticker_code_parentheses_from_heading(heading, expected):
+    processed = scrap_and_summary.process_and_sort_summaries([f"{heading}\n\n본문"])
+
+    assert processed[0].splitlines()[0] == expected
+
+
+@pytest.mark.parametrize(
+    "summary, expected",
+    [
+        ("## [삼성전자]\n\n본문", "삼성전자"),
+        ("## 삼성전자\n\n본문", "삼성전자"),
+        ("## [속보] 삼성전자\n\n### 투자 포인트\n- 본문", "[속보] 삼성전자"),
+        ("### 투자 포인트\n\n## 삼성전자\n본문", "삼성전자"),
+        ("### 투자 포인트\n- 본문", "Unknown"),
+        ("## [ ]\n\n### 투자 포인트", "[ ]"),
+    ],
+)
+def test_should_read_company_name_only_from_first_company_heading(summary, expected):
+    assert scrap_and_summary.extract_company_name(summary) == expected
+
+
+def test_should_not_turn_subheading_into_company_heading():
+    summary = "### 핵심 요약\n- 본문"
+
+    assert scrap_and_summary.normalize_heading(summary) == summary
+
+
+def test_should_normalize_first_company_heading_after_leading_subheading():
+    summary = "### 핵심 요약\n\n## [삼성전자] 목표가 상향\n본문"
+
+    assert scrap_and_summary.normalize_heading(summary) == "### 핵심 요약\n\n## 삼성전자\n본문"
+
+
+def test_should_keep_company_name_when_heading_has_bracket_and_title_text():
+    processed = scrap_and_summary.process_and_sort_summaries(["## [삼성전자] 목표가 상향\n\n본문"])
+
+    assert processed[0].splitlines()[0] == "## 삼성전자"
+
+
+def test_should_number_same_company_when_bracketed_headings_carry_titles():
+    summaries = [
+        "## [삼성전자] 실적 개선\n\n본문 A",
+        "## [삼성전자] 목표가 상향\n\n본문 B",
+    ]
+
+    processed = scrap_and_summary.process_and_sort_summaries(summaries)
+
+    assert [s.splitlines()[0] for s in processed] == ["## 삼성전자 (1)", "## 삼성전자 (2)"]
+
+
+@pytest.mark.parametrize(
+    "heading",
+    ["## [ ] 삼성전자", "## [005930] 삼성전자", "## [0013V0] 삼성전자", "## [(005930)] 삼성전자", "## [속보] 삼성전자", "## [산업] 반도체"],
+)
+def test_should_keep_heading_line_when_bracket_does_not_hold_company_name(heading):
+    processed = scrap_and_summary.process_and_sort_summaries([f"{heading}\n\n### 투자 포인트\n- 본문"])
+
+    assert processed[0].splitlines()[0] == heading
+
+
+def test_should_keep_bracketed_label_headings_as_separate_companies():
+    summaries = [
+        "## [속보] 현대차\n\n### 투자 포인트\n- 본문 A",
+        "## [속보] 삼성전자\n\n### 투자 포인트\n- 본문 B",
+    ]
+
+    processed = scrap_and_summary.process_and_sort_summaries(summaries)
+
+    assert [s.splitlines()[0] for s in processed] == ["## [속보] 삼성전자", "## [속보] 현대차"]
+
+
+def test_should_number_repeated_label_heading_on_the_heading_line():
+    summaries = ["## [속보] 삼성전자\n\n### 투자 포인트\n- 본문 A", "## [속보] 삼성전자\n\n### 투자 포인트\n- 본문 B"]
+
+    processed = scrap_and_summary.process_and_sort_summaries(summaries)
+
+    assert [s.splitlines()[0] for s in processed] == ["## [속보] 삼성전자 (1)", "## [속보] 삼성전자 (2)"]
+    assert all(s.count("(1)") + s.count("(2)") == 1 for s in processed)
+
+
+@pytest.mark.parametrize(
+    "summary, expected",
+    [
+        (
+            "### 삼성전자 전망\n## 삼성전자\n본문",
+            ["### 삼성전자 전망\n## 삼성전자 (1)\n본문", "### 삼성전자 전망\n## 삼성전자 (2)\n본문"],
+        ),
+        (
+            "### [속보] 삼성전자\n## [속보] 삼성전자",
+            ["### [속보] 삼성전자\n## [속보] 삼성전자 (1)", "### [속보] 삼성전자\n## [속보] 삼성전자 (2)"],
+        ),
+        (
+            "## [속보] 삼성전자\r\n\r\n본문",
+            ["## [속보] 삼성전자 (1)\r\n\r\n본문", "## [속보] 삼성전자 (2)\r\n\r\n본문"],
+        ),
+    ],
+)
+def test_should_number_only_the_company_heading_line_when_same_summary_repeats(summary, expected):
+    assert scrap_and_summary.process_and_sort_summaries([summary, summary]) == expected
+
+
+def test_should_group_crlf_heading_with_lf_heading_of_same_company():
+    summaries = ["## [속보] 삼성전자\r\n본문 A", "## [속보] 삼성전자\n본문 B"]
+
+    processed = scrap_and_summary.process_and_sort_summaries(summaries)
+
+    assert processed == ["## [속보] 삼성전자 (1)\r\n본문 A", "## [속보] 삼성전자 (2)\n본문 B"]
+
+
+def test_should_leave_untitled_heading_unnumbered_when_it_repeats():
+    summaries = ["## \n본문 A", "## \n본문 B"]
+
+    assert scrap_and_summary.process_and_sort_summaries(summaries) == summaries
 
 
 def test_should_number_every_report_on_same_company_even_when_llm_decorates_heading(monkeypatch):
@@ -144,6 +276,27 @@ def test_should_keep_report_in_list_when_pdf_download_fails():
     reports = scrap_and_summary.collect_reports("2026-12-18", session=SessionWithBrokenPdf())
 
     assert [item["nid"] for item, _ in reports] == ["1"]
+
+
+@pytest.mark.parametrize("detail_body", ["{", "null", "[]", "{}", '{"attachUrl": null}'])
+def test_should_collect_next_report_when_detail_response_is_not_a_usable_object(detail_body):
+    def real_response(body):
+        response = requests.Response()
+        response.status_code = 200
+        response._content = body.encode()
+        return response
+
+    class SessionWithBadFirstDetail:
+        def get(self, url, params=None, headers=None, timeout=None):
+            if url.endswith("/company"):
+                return real_response('{"items": [{"nid": "1"}, {"nid": "2"}], "hasNext": false}')
+            if url.endswith("/1"):
+                return real_response(detail_body)
+            return real_response('{"attachUrl": null}')
+
+    reports = scrap_and_summary.collect_reports("2026-12-18", session=SessionWithBadFirstDetail())
+
+    assert [item["nid"] for item, _ in reports] == ["1", "2"]
 
 
 def test_should_stop_when_every_summary_fails(monkeypatch):

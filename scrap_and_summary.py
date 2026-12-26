@@ -17,6 +17,10 @@ KST = timezone(timedelta(hours=9))
 AI_LABELS = {"openai": "ChatGPT", "claude": "Claude"}
 # 워크플로 cron 시각(KST 13:00). GitHub 예약 실행은 하루 가까이 늦게 뜨기도 해서 실행 시각 대신 이 시각으로 날짜를 정한다.
 SCHEDULE_HOUR_KST = 13
+NON_COMPANY_LABELS = {"산업", "속보"}
+TICKER_CODE = r"(?:[A-Z]+:)?[0-9]{4}(?:[0-9][0-9A-Z]|[A-Z][0-9])"
+FIRST_COMPANY_HEADING = re.compile(r"^##(?!#)[ \t]*([^\r\n]*?)[ \t]*(?=\r?$)", flags=re.M)
+TICKER_PARENTHESES = rf"\s*\((?:{TICKER_CODE}|[^)]*\d{{6}}[^)]*)\)"
 
 
 def target_date(now_kst, date_arg=""):
@@ -39,25 +43,29 @@ def extract_text_from_pdf(pdf_url, session=requests):
 
 
 def extract_company_name(summary_text):
-    """'## [회사명]' 제목에서 회사명을 꺼낸다. 없으면 'Unknown'."""
-    match = re.search(r"##\s*\[?([^\]]+?)\]?(?:\s*\n|$)", summary_text)
-    if match:
-        return match.group(1).strip()
+    """첫 ## 제목 줄에서 회사명을 꺼낸다. '## [회사명]'이면 대괄호를 벗기고, 제목이 없으면 'Unknown'."""
+    heading = FIRST_COMPANY_HEADING.search(summary_text)
+    if not heading:
+        return "Unknown"
 
-    match = re.search(r"##\s+(.+?)(?:\s*\n|$)", summary_text)
-    if match:
-        return match.group(1).strip()
-
-    return "Unknown"
+    title = heading.group(1)
+    bracketed = re.fullmatch(r"\[?([^\]]+?)\]?", title)
+    return (bracketed.group(1).strip() if bracketed else title) or title or "Unknown"
 
 
 def normalize_heading(summary):
-    """첫 ## 제목을 '## 회사명'으로 맞춘다. 대괄호와 종목코드 괄호('(112610)')는 뗀다."""
+    """첫 ## 제목을 '## 회사명'으로 맞춘다. 대괄호 안의 이름만 남기고(뒤의 제목은 뗀다), 종목코드 괄호('(112610)', '(0013V0)')도 뗀다.
+
+    대괄호 안이 회사명이 아니면(빈 값, 분류어, 종목코드뿐) 제목 줄을 그대로 둔다.
+    """
     def clean(match):
-        name = re.sub(r"\s*\([^)]*\d{6}[^)]*\)", "", match.group(1)).strip()
+        name = match.group(1) if match.group(1) is not None else match.group(2)
+        name = re.sub(TICKER_PARENTHESES, "", name).strip()
+        if not name or name in NON_COMPANY_LABELS or re.fullmatch(TICKER_CODE, name):
+            return match.group(0)
         return f"## {name}"
 
-    return re.sub(r"^##\s*\[?(.+?)\]?[ \t]*$", clean, summary, count=1, flags=re.M)
+    return re.sub(r"^##(?!#)[ \t]*(?:\[([^\]\n]+)\][^\n]*|(.+?))[ \t]*$", clean, summary, count=1, flags=re.M)
 
 
 def set_company_heading(summary, company):
@@ -68,6 +76,14 @@ def set_company_heading(summary, company):
     if not company:
         return summary
     return re.sub(r"^##(?!#).*$", lambda _: f"## {company}", summary, count=1, flags=re.M)
+
+
+def number_company_heading(summary, number):
+    heading = FIRST_COMPANY_HEADING.search(summary)
+    if not heading or not heading.group(1):
+        return summary
+    end = heading.end(1)
+    return f"{summary[:end]} ({number}){summary[end:]}"
 
 
 def process_and_sort_summaries(summaries):
@@ -83,12 +99,7 @@ def process_and_sort_summaries(summaries):
     for company, content in items:
         seen[company] += 1
         if totals[company] > 1:
-            content = re.sub(
-                r"(##\s*\[?)(" + re.escape(company) + r")(\]?)",
-                rf"\1\2 ({seen[company]})\3",
-                content,
-                count=1,
-            )
+            content = number_company_heading(content, seen[company])
         processed.append(content)
     return processed
 
