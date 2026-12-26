@@ -19,6 +19,7 @@ AI_LABELS = {"openai": "ChatGPT", "claude": "Claude"}
 SCHEDULE_HOUR_KST = 13
 NON_COMPANY_LABELS = {"산업", "속보"}
 TICKER_CODE = r"[0-9]{4}[0-9A-Z]{2}"
+FIRST_COMPANY_HEADING = re.compile(r"^##(?!#)[ \t]*(.*?)[ \t]*$", flags=re.M)
 TICKER_PARENTHESES = rf"\s*\((?:{TICKER_CODE}|[^)]*\d{{6}}[^)]*)\)"
 
 
@@ -43,7 +44,7 @@ def extract_text_from_pdf(pdf_url, session=requests):
 
 def extract_company_name(summary_text):
     """첫 ## 제목 줄에서 회사명을 꺼낸다. '## [회사명]'이면 대괄호를 벗기고, 제목이 없으면 'Unknown'."""
-    heading = re.search(r"^##(?!#)[ \t]*(.*?)[ \t]*$", summary_text, flags=re.M)
+    heading = FIRST_COMPANY_HEADING.search(summary_text)
     if not heading:
         return "Unknown"
 
