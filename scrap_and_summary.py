@@ -64,7 +64,7 @@ def normalize_heading(summary):
             return match.group(0)
         return f"## {name}"
 
-    return re.sub(r"^##[ \t]*(?:\[([^\]\n]+)\][^\n]*|(.+?))[ \t]*$", clean, summary, count=1, flags=re.M)
+    return re.sub(r"^##(?!#)[ \t]*(?:\[([^\]\n]+)\][^\n]*|(.+?))[ \t]*$", clean, summary, count=1, flags=re.M)
 
 
 def set_company_heading(summary, company):

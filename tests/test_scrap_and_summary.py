@@ -45,6 +45,18 @@ def test_should_drop_only_ticker_code_parentheses_from_heading(heading, expected
     assert processed[0].splitlines()[0] == expected
 
 
+def test_should_not_turn_subheading_into_company_heading():
+    summary = "### 핵심 요약\n- 본문"
+
+    assert scrap_and_summary.normalize_heading(summary) == summary
+
+
+def test_should_normalize_first_company_heading_after_leading_subheading():
+    summary = "### 핵심 요약\n\n## [삼성전자] 목표가 상향\n본문"
+
+    assert scrap_and_summary.normalize_heading(summary) == "### 핵심 요약\n\n## 삼성전자\n본문"
+
+
 def test_should_keep_company_name_when_heading_has_bracket_and_title_text():
     processed = scrap_and_summary.process_and_sort_summaries(["## [삼성전자] 목표가 상향\n\n본문"])
 
