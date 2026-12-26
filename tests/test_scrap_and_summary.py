@@ -26,6 +26,25 @@ def test_should_drop_ticker_code_from_single_company_heading():
     assert processed[0].splitlines()[0] == "## 해성디에스"
 
 
+@pytest.mark.parametrize(
+    "heading, expected",
+    [
+        ("## [삼성전자(0013V0)] 실적", "## 삼성전자"),
+        ("## 삼성전자 (00104K)", "## 삼성전자"),
+        ("## 삼성전자 (005930)", "## 삼성전자"),
+        ("## 삼성전자 (KRX:005930)", "## 삼성전자"),
+        ("## 삼성전자(주)", "## 삼성전자(주)"),
+        ("## [삼성전자 (SAMSUNG)]", "## 삼성전자 (SAMSUNG)"),
+        ("## 포스코 (POSCO1)", "## 포스코 (POSCO1)"),
+        ("## 에이비엘 (ABL)", "## 에이비엘 (ABL)"),
+    ],
+)
+def test_should_drop_only_ticker_code_parentheses_from_heading(heading, expected):
+    processed = scrap_and_summary.process_and_sort_summaries([f"{heading}\n\n본문"])
+
+    assert processed[0].splitlines()[0] == expected
+
+
 def test_should_keep_company_name_when_heading_has_bracket_and_title_text():
     processed = scrap_and_summary.process_and_sort_summaries(["## [삼성전자] 목표가 상향\n\n본문"])
 
@@ -45,7 +64,7 @@ def test_should_number_same_company_when_bracketed_headings_carry_titles():
 
 @pytest.mark.parametrize(
     "heading",
-    ["## [ ] 삼성전자", "## [005930] 삼성전자", "## [(005930)] 삼성전자", "## [속보] 삼성전자", "## [산업] 반도체"],
+    ["## [ ] 삼성전자", "## [005930] 삼성전자", "## [0013V0] 삼성전자", "## [(005930)] 삼성전자", "## [속보] 삼성전자", "## [산업] 반도체"],
 )
 def test_should_keep_heading_line_when_bracket_does_not_hold_company_name(heading):
     processed = scrap_and_summary.process_and_sort_summaries([f"{heading}\n\n### 투자 포인트\n- 본문"])
