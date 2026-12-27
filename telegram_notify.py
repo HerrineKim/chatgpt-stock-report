@@ -72,9 +72,9 @@ def split_text(text, limit=MAX_MESSAGE_LENGTH):
 def build_messages(today, insight_markdown, reports, page_url, ai_label=None):
     metadata = today + (f" · {ai_label}" if ai_label else "")
     if not reports:
-        return [f"📈 오늘은 새 종목 리포트가 없어요\n{metadata}"]
+        return [f"📈 새 종목 리포트가 없어요\n{metadata}"]
 
-    sections = [f"📈 오늘 증권사 리포트 {len(reports)}건을 정리했어요\n{metadata}"]
+    sections = [f"📈 증권사 리포트 {len(reports)}건을 정리했어요\n{metadata}"]
     if insight_markdown:
         sections.append(to_plain_text(insight_markdown))
     groups = group_by_company(reports)

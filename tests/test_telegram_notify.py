@@ -11,9 +11,9 @@ REPORTS = [
 
 
 def test_should_strip_markdown_marks_for_plain_text():
-    md = "## 📊 오늘의 시장 인사이트\n\n### 🔍 주요 트렌드\n- **반도체** 강세\n---"
+    md = "## 📊 시장 인사이트\n\n### 🔍 주요 트렌드\n- **반도체** 강세\n---"
 
-    assert telegram_notify.to_plain_text(md) == "📊 오늘의 시장 인사이트\n\n🔍 주요 트렌드\n- 반도체 강세"
+    assert telegram_notify.to_plain_text(md) == "📊 시장 인사이트\n\n🔍 주요 트렌드\n- 반도체 강세"
 
 
 def test_should_include_date_insight_report_list_and_link():
@@ -79,7 +79,7 @@ def test_should_ignore_invalid_goal_prices_when_grouping():
 def test_should_say_so_when_there_are_no_reports():
     messages = telegram_notify.build_messages("2026.10.31", "", [], "https://link")
 
-    assert "📈 오늘은 새 종목 리포트가 없어요\n2026.10.31" == messages[0]
+    assert "📈 새 종목 리포트가 없어요\n2026.10.31" == messages[0]
 
 
 def test_should_split_long_text_under_telegram_limit():
@@ -118,7 +118,7 @@ def test_should_post_each_message_to_chat():
 def test_should_show_which_ai_wrote_the_summary_in_header():
     messages = telegram_notify.build_messages("2026.10.30", "", REPORTS, "https://link", ai_label="Claude")
 
-    assert messages[0].startswith("📈 오늘 증권사 리포트 2건을 정리했어요\n2026.10.30 · Claude")
+    assert messages[0].startswith("📈 증권사 리포트 2건을 정리했어요\n2026.10.30 · Claude")
 
 
 class FakeResponse:
