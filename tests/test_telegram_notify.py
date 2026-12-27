@@ -24,8 +24,8 @@ def test_should_include_date_insight_report_list_and_link():
 
     assert "2026.10.30" in text
     assert "시장 강세" in text
-    assert "리포트 2건 · 2개 종목" in text
-    assert "삼성전자 · 매수 · 목표 400,000원 (미래에셋증권)" in text
+    assert "📋 종목별 목표가 · 2개 종목" in text
+    assert "삼성전자 · 매수\n목표가 400,000원 (미래에셋증권)" in text
     assert "https://github.com/x/y/blob/main/2026/10/30/README.md" in text
 
 
@@ -38,14 +38,14 @@ def test_should_group_multiple_reports_on_same_company():
 
     text = "\n".join(telegram_notify.build_messages("2026.10.30", "", reports, "https://link"))
 
-    assert "리포트 3건 · 1개 종목" in text
-    assert "KB금융 · 3건 · 목표 213,000~235,000원 (하나증권, SK증권, 키움증권)" in text
+    assert "📋 종목별 목표가 · 1개 종목" in text
+    assert "KB금융 · 리포트 3건\n목표가 213,000~235,000원 (하나증권, SK증권, 키움증권)" in text
 
 
 def test_should_say_no_goal_price_for_single_report_without_one():
     item = {"itemName": "LG화학", "brokerName": "NH투자증권", "opinionText": "", "goalPrice": "0"}
 
-    assert telegram_notify.company_line([item]) == "• LG화학 · 의견 없음 · 목표가 없음 (NH투자증권)"
+    assert telegram_notify.company_line([item]) == "• LG화학 · 의견 없음\n목표가 없음 (NH투자증권)"
 
 
 def test_should_show_single_goal_when_grouped_reports_agree():
@@ -54,7 +54,7 @@ def test_should_show_single_goal_when_grouped_reports_agree():
         {"itemName": "NAVER", "brokerName": "SK증권", "goalPrice": 300000},
     ]
 
-    assert telegram_notify.company_line(items) == "• NAVER · 2건 · 목표 300,000원 (하나증권, SK증권)"
+    assert telegram_notify.company_line(items) == "• NAVER · 리포트 2건\n목표가 300,000원 (하나증권, SK증권)"
 
 
 def test_should_say_no_goal_price_when_no_grouped_report_has_one():
@@ -63,7 +63,7 @@ def test_should_say_no_goal_price_when_no_grouped_report_has_one():
         {"itemName": "NAVER", "brokerName": "SK증권"},
     ]
 
-    assert telegram_notify.company_line(items) == "• NAVER · 2건 · 목표가 없음 (하나증권, SK증권)"
+    assert telegram_notify.company_line(items) == "• NAVER · 리포트 2건\n목표가 없음 (하나증권, SK증권)"
 
 
 def test_should_ignore_invalid_goal_prices_when_grouping():
@@ -73,13 +73,13 @@ def test_should_ignore_invalid_goal_prices_when_grouping():
         {"itemName": "NAVER", "brokerName": "키움증권", "goalPrice": "300000"},
     ]
 
-    assert telegram_notify.company_line(items) == "• NAVER · 3건 · 목표 300,000원 (하나증권, SK증권, 키움증권)"
+    assert telegram_notify.company_line(items) == "• NAVER · 리포트 3건\n목표가 300,000원 (하나증권, SK증권, 키움증권)"
 
 
 def test_should_say_so_when_there_are_no_reports():
     messages = telegram_notify.build_messages("2026.10.31", "", [], "https://link")
 
-    assert "발행된 종목 리포트가 없습니다" in messages[0]
+    assert "📈 오늘은 새 종목 리포트가 없어요\n2026.10.31" == messages[0]
 
 
 def test_should_split_long_text_under_telegram_limit():
@@ -118,7 +118,7 @@ def test_should_post_each_message_to_chat():
 def test_should_show_which_ai_wrote_the_summary_in_header():
     messages = telegram_notify.build_messages("2026.10.30", "", REPORTS, "https://link", ai_label="Claude")
 
-    assert messages[0].startswith("📈 2026.10.30 증권사 리포트 요약 (Claude)")
+    assert messages[0].startswith("📈 오늘 증권사 리포트 2건을 정리했어요\n2026.10.30 · Claude")
 
 
 class FakeResponse:
@@ -192,12 +192,12 @@ def test_should_split_single_line_longer_than_telegram_limit():
 
 
 def test_should_keep_digest_deliverable_with_an_oversized_insight_line():
-    insight = "가" * (telegram_notify.MAX_MESSAGE_LENGTH + 1)
+    insight = "힣" * (telegram_notify.MAX_MESSAGE_LENGTH + 1)
 
     messages = telegram_notify.build_messages("2026.12.11", insight, REPORTS, "https://link")
 
     assert all(len(message) <= telegram_notify.MAX_MESSAGE_LENGTH for message in messages)
-    assert "".join(messages).count("가") == len(insight)
+    assert "".join(messages).count("힣") == len(insight)
     assert "https://link" in messages[-1]
 
 
@@ -211,3 +211,21 @@ def test_should_keep_bot_token_out_of_retry_logs(capsys):
     assert "TEST_TOKEN" not in output
     assert "ConnectionError" in output
     assert session.calls == 2
+
+
+def test_only_title_is_bold_and_body_stays_literal():
+    from unittest.mock import Mock
+
+    special = '<b> & "A"'
+    messages = telegram_notify.build_messages("오늘", special * 600, REPORTS, "https://link")
+    session = Mock()
+    session.post.return_value.status_code = 200
+    telegram_notify.send_messages("", "", messages, session=session)
+    payloads = [call.kwargs["json"] for call in session.post.call_args_list]
+    assert [payload["text"] for payload in payloads] == messages
+    assert "".join(messages).count(special) == 600
+    title = messages[0].splitlines()[0]
+    assert payloads[0]["entities"] == [
+        {"type": "bold", "offset": 0, "length": len(title.encode("utf-16-le")) // 2}
+    ]
+    assert all("entities" not in payload for payload in payloads[1:])

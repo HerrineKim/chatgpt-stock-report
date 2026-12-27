@@ -25,13 +25,13 @@ def goal_text(items):
         return "목표가 없음"
     low, high = min(goals), max(goals)
     if low == high:
-        return f"목표 {format_amount(low)}원"
-    return f"목표 {format_amount(low)}~{format_amount(high)}원"
+        return f"목표가 {format_amount(low)}원"
+    return f"목표가 {format_amount(low)}~{format_amount(high)}원"
 
 
 def report_line(item):
     opinion = item.get("opinionText") or "의견 없음"
-    return f"• {item.get('itemName', '')} · {opinion} · {goal_text([item])} ({item.get('brokerName', '')})"
+    return f"• {item.get('itemName', '')} · {opinion}\n{goal_text([item])} ({item.get('brokerName', '')})"
 
 
 def company_line(items):
@@ -39,7 +39,7 @@ def company_line(items):
     if len(items) == 1:
         return report_line(items[0])
     brokers = ", ".join(i.get("brokerName", "") for i in items)
-    return f"• {items[0].get('itemName', '')} · {len(items)}건 · {goal_text(items)} ({brokers})"
+    return f"• {items[0].get('itemName', '')} · 리포트 {len(items)}건\n{goal_text(items)} ({brokers})"
 
 
 def group_by_company(reports):
@@ -70,17 +70,17 @@ def split_text(text, limit=MAX_MESSAGE_LENGTH):
 
 
 def build_messages(today, insight_markdown, reports, page_url, ai_label=None):
-    header = f"📈 {today} 증권사 리포트 요약" + (f" ({ai_label})" if ai_label else "")
+    metadata = today + (f" · {ai_label}" if ai_label else "")
     if not reports:
-        return [f"{header}\n\n오늘 발행된 종목 리포트가 없습니다."]
+        return [f"📈 오늘은 새 종목 리포트가 없어요\n{metadata}"]
 
-    sections = [header]
+    sections = [f"📈 오늘 증권사 리포트 {len(reports)}건을 정리했어요\n{metadata}"]
     if insight_markdown:
         sections.append(to_plain_text(insight_markdown))
     groups = group_by_company(reports)
     report_lines = "\n".join(company_line(items) for items in groups)
-    sections.append(f"📋 리포트 {len(reports)}건 · {len(groups)}개 종목\n{report_lines}")
-    sections.append(f"🔗 종목별 상세 요약\n{page_url}")
+    sections.append(f"📋 종목별 목표가 · {len(groups)}개 종목\n{report_lines}")
+    sections.append(f"🔗 종목별 요약 자세히 보기\n{page_url}")
     return split_text("\n\n".join(sections))
 
 
@@ -107,7 +107,10 @@ def post_with_retry(session, url, payload, sleep=time.sleep):
 
 def send_messages(token, chat_id, messages, session=requests, sleep=time.sleep):
     url = f"https://api.telegram.org/bot{token}/sendMessage"
-    for message in messages:
-        post_with_retry(
-            session, url, {"chat_id": chat_id, "text": message, "disable_web_page_preview": True}, sleep=sleep
-        )
+    for index, message in enumerate(messages):
+        payload = {"chat_id": chat_id, "text": message, "disable_web_page_preview": True}
+        if index == 0 and message.startswith("📈 "):
+            title = message.partition("\n")[0]
+            length = len(title.encode("utf-16-le")) // 2
+            payload["entities"] = [{"type": "bold", "offset": 0, "length": length}]
+        post_with_retry(session, url, payload, sleep=sleep)
