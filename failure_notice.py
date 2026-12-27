@@ -1,3 +1,4 @@
+from html import escape
 import os
 import re
 import sys
@@ -40,6 +41,7 @@ def reason(log):
 
 def notice(failed, directory, url):
     causes = []
+    unknown = ""
     run_detail = ""
     sent = False
     for step in failed:
@@ -48,20 +50,30 @@ def notice(failed, directory, url):
         except OSError:
             log = ""
         detail = reason(log)
+        if not detail:
+            unknown = "오류 유형을 확인할 수 없어요." if log else "로그가 없어요."
         causes.append(STEPS[step] + (f" ({detail})" if detail else ""))
         if step == "run":
             run_detail = detail
             sent = "in send_messages" in log
     if "run" in failed:
-        impact = "요약 저장 완료, 일부 발송 가능." if sent else "요약 저장·발송 여부 미확인."
+        impact = "요약을 저장했어요. 일부는 이미 보냈을 수 있어요." if sent else "요약을 저장하거나 보냈는지 알 수 없어요."
         if run_detail in ("수집한 리포트 0건", "모든 리포트 요약 실패"):
-            impact = "요약을 저장하거나 발송하지 않았습니다."
-        impact += " 원격 반영 여부 미확인." if "commit" in failed else " 커밋 단계 완료."
+            impact = "요약을 저장하거나 보내지 않았어요."
+        impact += " 원격 저장소에 반영됐는지는 알 수 없어요." if "commit" in failed else " 커밋 단계는 끝났어요."
     elif "commit" in failed:
-        impact = "요약 저장 완료, 이미 발송했을 수 있습니다. 원격 반영 여부 미확인."
+        impact = "요약을 저장했고 이미 보냈을 수 있어요. 원격 저장소에 반영됐는지는 알 수 없어요."
     else:
-        impact = "요약 저장·발송·커밋을 시작하지 않았습니다."
-    return f"⚠️ 주식 리포트 작업 실패\n원인: {' · '.join(causes)}\n영향: {impact}\n다음: 사람 확인 필요: {url}"
+        impact = "요약 저장·발송·커밋을 시작하지 않았어요."
+    logs = f"로그: {escape(url)}"
+    if unknown:
+        logs += f"\n마지막 오류: {unknown}"
+    return (
+        "<b>🙋 사람 확인 필요 · 증권사 리포트</b>\n"
+        f"이유: {' · '.join(causes)}\n영향: {impact}\n"
+        "할 일: 실패한 단계를 확인해 주세요.\n"
+        f"<blockquote expandable>{logs}</blockquote>"
+    )
 
 
 if __name__ == "__main__":

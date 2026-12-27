@@ -18,22 +18,22 @@ def test_only_safe_last_error_and_commit_status_reach_telegram(tmp_path):
     (tmp_path / "commit.log").write_text("fatal: unable to access private@example.org\n")
     text = notice(["run", "commit"], tmp_path, "https://run")
     assert text == (
-        "⚠️ 주식 리포트 작업 실패\n원인: Run Scripts (HTTP 403) · Commits (원격 저장소 접근 실패)\n"
-        "영향: 요약 저장 완료, 일부 발송 가능. 원격 반영 여부 미확인.\n다음: 사람 확인 필요: https://run"
+        "<b>🙋 사람 확인 필요 · 증권사 리포트</b>\n이유: Run Scripts (HTTP 403) · Commits (원격 저장소 접근 실패)\n"
+        "영향: 요약을 저장했어요. 일부는 이미 보냈을 수 있어요. 원격 저장소에 반영됐는지는 알 수 없어요.\n할 일: 실패한 단계를 확인해 주세요.\n<blockquote expandable>로그: https://run</blockquote>"
     )
 
 
 def test_missing_log_keeps_stage_and_link(tmp_path):
     text = notice(["setup"], tmp_path, "https://run")
-    assert "원인: Set up Python\n영향: 요약 저장·발송·커밋을 시작하지 않았습니다." in text
-    assert text.endswith("사람 확인 필요: https://run")
+    assert "이유: Set up Python\n영향: 요약 저장·발송·커밋을 시작하지 않았어요." in text
+    assert text.endswith("<blockquote expandable>로그: https://run\n마지막 오류: 로그가 없어요.</blockquote>")
 
 
 def test_empty_collection_did_not_send_or_save(tmp_path):
     (tmp_path / "run.log").write_text("RuntimeError: No reports found for 2026.12.19.\n")
     text = notice(["run"], tmp_path, "https://run")
     assert "수집한 리포트 0건" in text
-    assert "요약을 저장하거나 발송하지 않았습니다." in text
+    assert "요약을 저장하거나 보내지 않았어요." in text
 
 
 def test_push_summary_preserves_rejection(tmp_path):
@@ -74,4 +74,12 @@ def test_run_command_preserves_final_failure(tmp_path, failure, detail):
     assert result.returncode == 1
     text = notice(["run"], tmp_path, "https://run")
     assert f"Run Scripts ({detail})" in text
-    assert "요약을 저장하거나 발송하지 않았습니다." in text
+    assert "요약을 저장하거나 보내지 않았어요." in text
+
+
+def test_unknown_failure_escapes_link_and_withholds_raw_log(tmp_path):
+    (tmp_path / "test.log").write_text("UnknownError: private@example.org")
+    text = notice(["test"], tmp_path, 'https://run/?a=<b>&q="x"')
+    assert "private@example.org" not in text
+    assert '로그: https://run/?a=&lt;b&gt;&amp;q=&quot;x&quot;' in text
+    assert "마지막 오류: 오류 유형을 확인할 수 없어요.</blockquote>" in text
