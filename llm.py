@@ -56,7 +56,7 @@ def is_gateway_blocked(error):
     return headers.get("cf-mitigated") == "challenge"
 
 
-RETRIES = 3  # OpenAI 호출 실패 시 재시도 횟수
+RETRIES = 3
 
 
 def generate(provider, task, system_prompt, user_prompt, api_key=None, client=None):
