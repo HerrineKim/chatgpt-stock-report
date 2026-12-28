@@ -222,7 +222,7 @@ def _openai(model, system_prompt, user_prompt, client, credit_fallback=False):
                     raise
             elif is_gateway_blocked(e):
                 raise
-            delay = 2 ** attempt if credit_fallback and isinstance(e, openai.APIConnectionError) else backoff_time
+            delay = 2 ** attempt if isinstance(e, openai.APIConnectionError) else backoff_time
             backoff_time *= 1.5
             print(f"{safe_error(e)}. Retrying in {delay} seconds...")
             time.sleep(delay)

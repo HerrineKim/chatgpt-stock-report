@@ -28,8 +28,8 @@ def reason(log):
             detail = rf"(?:{http}|{refusal}|{name})"
             match = re.fullmatch(rf"RuntimeError: All summaries failed\. (?:Claude ({detail}); GPT ({detail})|({detail}))", line)
             if match:
-                reason = f"Claude {match[1]}, GPT {match[2]}" if match[1] else match[3]
-                return f"모든 리포트 요약 실패: {reason}"
+                detail = f"Claude {match[1]}, GPT {match[2]}" if match[1] else match[3]
+                return f"모든 리포트 요약 실패: {detail}"
             return "모든 리포트 요약 실패"
         if line.startswith("fatal: unable to access"):
             return "원격 저장소 접근 실패"
