@@ -112,7 +112,13 @@ def gpt_credit_exhausted(error):
     return is_credit_exhausted(error) or (status == 402 and code == "credit_exhausted")
 
 
+class SafeFailure(RuntimeError):
+    pass
+
+
 def safe_error(error):
+    if isinstance(error, SafeFailure):
+        return str(error)
     status, code = error_details(error)
     return f"HTTP {status if status is not None else 'none'} ({code})"
 
@@ -121,13 +127,7 @@ class Run:
     def __init__(self):
         self.credit_failure = None
         self.gpt_failure = None
-        self.last_gpt_failure = None
         self.used_models = {}
-
-    def failure_text(self, error):
-        if self.credit_failure and self.last_gpt_failure:
-            return f"Claude {self.credit_failure}; GPT {self.last_gpt_failure}"
-        return safe_error(error)
 
     def generate(self, provider, task, system_prompt, user_prompt, api_key=None):
         if provider != "claude" or self.credit_failure is None:
@@ -142,16 +142,14 @@ class Run:
                 self.used_models.setdefault(provider, set()).add(model)
                 return result
         if self.gpt_failure is not None:
-            raise RuntimeError(f"Claude {self.credit_failure}; GPT {self.gpt_failure}") from None
+            raise SafeFailure(f"Claude {self.credit_failure}; GPT {self.gpt_failure}") from None
         try:
             result = _openai(MODELS["openai"][task], system_prompt, user_prompt, default_client("openai", api_key, max_retries=0), credit_fallback=True)
         except Exception as error:
             failure = safe_error(error)
-            self.last_gpt_failure = failure
             if gpt_credit_exhausted(error):
                 self.gpt_failure = failure
-            raise RuntimeError(f"Claude {self.credit_failure}; GPT {failure}") from None
-        self.last_gpt_failure = None
+            raise SafeFailure(f"Claude {self.credit_failure}; GPT {failure}") from None
         self.used_models.setdefault("openai", set()).add(MODELS["openai"][task])
         return result
 

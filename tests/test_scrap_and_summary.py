@@ -173,7 +173,7 @@ def test_should_number_every_report_on_same_company_even_when_llm_decorates_head
     reports += [({"nid": "3", "itemName": "에이피알"}, "3"), ({"nid": "4", "itemName": "삼진식품"}, "4")]
 
     processed = scrap_and_summary.process_and_sort_summaries(
-        scrap_and_summary.summarize_reports(reports, "claude", "key")
+        scrap_and_summary.summarize_reports(reports, "claude", "key", scrap_and_summary.llm.Run())
     )
 
     assert [s.splitlines()[0] for s in processed] == [
@@ -237,11 +237,8 @@ def test_report_header_lists_only_models_that_succeeded():
 
 def test_all_failed_notice_contains_both_safe_failure_reasons(monkeypatch, capsys):
     class Run:
-        def failure_text(self, error):
-            return str(error)
-
         def generate(self, *args, **kwargs):
-            raise RuntimeError("Claude HTTP 402 (all_credit_keys_exhausted); GPT HTTP 402 (budget_exhausted)")
+            raise scrap_and_summary.llm.SafeFailure("Claude HTTP 402 (all_credit_keys_exhausted); GPT HTTP 402 (budget_exhausted)")
 
     with pytest.raises(RuntimeError) as caught:
         scrap_and_summary.summarize_reports([({"itemName": "A"}, "body")], "claude", "key", run=Run())
@@ -369,7 +366,7 @@ def test_should_stop_when_every_summary_fails(monkeypatch):
     monkeypatch.setattr(scrap_and_summary.llm, "generate", fail)
 
     with pytest.raises(RuntimeError, match="All summaries failed"):
-        scrap_and_summary.summarize_reports([({"itemName": "A"}, "본문")], "claude", "key")
+        scrap_and_summary.summarize_reports([({"itemName": "A"}, "본문")], "claude", "key", scrap_and_summary.llm.Run())
 
 
 def test_should_stop_before_writing_anything_when_no_reports_are_collected(monkeypatch, tmp_path):

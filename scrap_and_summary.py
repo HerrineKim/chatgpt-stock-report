@@ -127,34 +127,34 @@ def load_prompt(filename):
         return f.read()
 
 
-def summarize_reports(reports, provider, api_key, run=None):
+def summarize_reports(reports, provider, api_key, run):
     """리포트마다 요약을 만든다. 일부 실패는 건너뛰지만 전부 실패하면 예외를 낸다."""
     prompt = load_prompt("prompt.txt")
     summaries = []
     failure = ""
     for item, report in tqdm(reports):
         try:
-            summary = (run.generate if run else llm.generate)(provider, "summary", prompt, report, api_key=api_key)
+            summary = run.generate(provider, "summary", prompt, report, api_key=api_key)
             summaries.append(set_company_heading(summary, item.get("itemName")))
         except Exception as e:
-            failure = run.failure_text(e) if run else llm.safe_error(e)
+            failure = llm.safe_error(e)
             print(f"✗ Summary failed for {item.get('itemName')}: {failure}")
 
     if reports and not summaries:
-        raise RuntimeError(f"All summaries failed. {failure}") from None
+        raise RuntimeError(f"All summaries failed. {failure}")
     return summaries
 
 
-def generate_insight(summaries, provider, api_key, run=None):
+def generate_insight(summaries, provider, api_key, run):
     """전체 요약을 바탕으로 시장 인사이트를 만든다. 실패하면 빈 문자열."""
     if not summaries:
         return ""
     try:
-        return (run.generate if run else llm.generate)(
+        return run.generate(
             provider, "insight", load_prompt("insight_prompt.txt"), "\n\n---\n\n".join(summaries), api_key=api_key
         )
     except Exception as e:
-        failure = run.failure_text(e) if run else llm.safe_error(e)
+        failure = llm.safe_error(e)
         print(f"Failed to generate market insight: {failure}")
         return ""
 
