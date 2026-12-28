@@ -81,13 +81,18 @@ def test_gpt_transient_failures_stop_after_three_requests(monkeypatch, failure):
     clients = {name: sdk_client(name, handler) for name in ("claude", "openai")}
     monkeypatch.setattr(llm, "default_client", lambda provider, api_key=None, **kw: clients[provider])
     monkeypatch.setattr(llm, "_gateway_blocked", False)
-    monkeypatch.setattr(llm.time, "sleep", lambda _: None)
+    sleeps = []
+    monkeypatch.setattr(llm.time, "sleep", sleeps.append)
     run = llm.Run()
     for _ in range(14):
         with pytest.raises(RuntimeError):
             run.generate("claude", "summary", "s", "u")
     expected = 3 if failure == "timeout" else 12
     assert sum(path.endswith("/responses") for path in calls) == expected
+    expected_sleeps = {"500": [10, 15, 22.5] * 3, "connection": [1, 2, 4] * 3, "timeout": []}
+    assert sleeps == expected_sleeps[failure]
+    if failure == "500":
+        assert sum(sleeps) == 142.5
 
 
 @pytest.mark.parametrize("status", [400, 402])
@@ -115,7 +120,7 @@ def test_gpt_fallback_retries_only_transient_http_statuses(status, monkeypatch):
     with pytest.raises(openai.APIStatusError):
         llm._openai("test", "s", "u", client, credit_fallback=True)
     assert len(calls) == (1 if status == 400 else 4)
-    assert sleeps == ([] if status == 400 else [1, 2, 4])
+    assert sleeps == ([] if status == 400 else [10, 15, 22.5])
 
 
 def test_gpt_bad_request_does_not_block_following_request(monkeypatch):

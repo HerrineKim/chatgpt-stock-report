@@ -215,14 +215,14 @@ def _openai(model, system_prompt, user_prompt, client, credit_fallback=False):
             response = client.responses.create(model=model, instructions=system_prompt, input=user_prompt)
             return response.output_text
         except Exception as e:
+            if attempt == RETRIES:
+                raise
             if credit_fallback:
-                if attempt == RETRIES or gpt_permanent(e) or isinstance(e, openai.APITimeoutError) or not gpt_transient(e):
+                if gpt_permanent(e) or isinstance(e, openai.APITimeoutError) or not gpt_transient(e):
                     raise
-                delay = 2 ** attempt
-            else:
-                if attempt == RETRIES or is_gateway_blocked(e):
-                    raise
-                delay = backoff_time
-                backoff_time *= 1.5
+            elif is_gateway_blocked(e):
+                raise
+            delay = 2 ** attempt if credit_fallback and isinstance(e, openai.APIConnectionError) else backoff_time
+            backoff_time *= 1.5
             print(f"{safe_error(e)}. Retrying in {delay} seconds...")
             time.sleep(delay)
