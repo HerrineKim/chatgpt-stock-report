@@ -179,6 +179,19 @@ def test_gpt_credit_message_is_remembered(monkeypatch, encoding):
     assert len(calls) == 1
 
 
+def test_openai_provider_connection_error_does_not_retry(monkeypatch):
+    calls = []
+    sleeps = []
+    def handler(request):
+        calls.append(request)
+        raise httpx2.ConnectError("secret", request=request)
+    monkeypatch.setattr(llm.time, "sleep", sleeps.append)
+    with pytest.raises(openai.APIConnectionError):
+        llm._openai("test", "s", "u", sdk_client("openai", handler))
+    assert len(calls) == 1
+    assert sleeps == []
+
+
 def test_openai_provider_keeps_original_retry_schedule(monkeypatch):
     calls = []
     sleeps = []
@@ -252,14 +265,34 @@ def test_success_resets_consecutive_transient_failures(monkeypatch):
     assert len(calls) == 21
 
 
-def test_gpt_challenge_is_remembered_without_direct_fallback(monkeypatch):
+def test_nontransient_error_resets_consecutive_transient_failures(monkeypatch):
+    calls = []
+    statuses = iter([500] * 4 + [500] * 4 + [400] + [500] * 4 + [400])
+    def handler(request):
+        if request.url.path.endswith("/messages"):
+            return httpx2.Response(402, json={"error": {"code": "all_credit_keys_exhausted"}})
+        calls.append(request)
+        return httpx2.Response(next(statuses), json={"error": {"type": "api_error"}})
+    clients = {name: sdk_client(name, handler) for name in ("claude", "openai")}
+    monkeypatch.setattr(llm, "default_client", lambda provider, api_key=None, **kw: clients[provider])
+    monkeypatch.setattr(llm, "_gateway_blocked", False)
+    monkeypatch.setattr(llm.time, "sleep", lambda _: None)
+    run = llm.Run()
+    for _ in range(5):
+        with pytest.raises(llm.SafeFailure):
+            run.generate("claude", "summary", "s", "u")
+    assert len(calls) == 14
+
+
+@pytest.mark.parametrize("status", [403, 503])
+def test_gpt_challenge_is_remembered_without_direct_fallback(monkeypatch, status):
     calls = []
     sleeps = []
     def handler(request):
         calls.append(request.url.path)
         if request.url.path.endswith("/messages"):
             return httpx2.Response(402, json={"error": {"code": "all_credit_keys_exhausted"}})
-        return httpx2.Response(403, text="secret challenge", headers={"cf-mitigated": "challenge"})
+        return httpx2.Response(status, text="secret challenge", headers={"cf-mitigated": "challenge"})
     clients = {name: sdk_client(name, handler) for name in ("claude", "openai")}
     monkeypatch.setenv("OPEN_API_KEY", "secret")
     monkeypatch.setattr(llm, "direct_client", lambda *args: pytest.fail("direct fallback is not allowed"))
