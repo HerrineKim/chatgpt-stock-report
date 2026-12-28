@@ -4,6 +4,8 @@ import re
 import sys
 from pathlib import Path
 
+from error_codes import ERROR_CODES
+
 STEPS = {
     "checkout": "Checkout",
     "setup": "Set up Python",
@@ -19,6 +21,15 @@ def reason(log):
         if line.startswith("RuntimeError: No reports found for "):
             return "수집한 리포트 0건"
         if line.startswith("RuntimeError: All summaries failed"):
+            codes = "|".join(sorted(ERROR_CODES | {"unknown"}))
+            http = rf"HTTP [1-5]\d{{2}} \((?:{codes})\)"
+            name = r"[A-Za-z][A-Za-z0-9_]{0,63}"
+            refusal = r"RefusalError \(category: [a-z][a-z0-9_]{0,63}\)"
+            detail = rf"(?:{http}|{refusal}|{name})"
+            match = re.fullmatch(rf"RuntimeError: All summaries failed\. (?:Claude ({detail}); GPT ({detail})|({detail}))", line)
+            if match:
+                detail = f"Claude {match[1]}, GPT {match[2]}" if match[1] else match[3]
+                return f"모든 리포트 요약 실패: {detail}"
             return "모든 리포트 요약 실패"
         if line.startswith("fatal: unable to access"):
             return "원격 저장소 접근 실패"
@@ -58,7 +69,7 @@ def notice(failed, directory, url):
             sent = "in send_messages" in log
     if "run" in failed:
         impact = "요약을 저장했어요. 일부는 이미 보냈을 수 있어요." if sent else "요약을 저장하거나 보냈는지 알 수 없어요."
-        if run_detail in ("수집한 리포트 0건", "모든 리포트 요약 실패"):
+        if run_detail == "수집한 리포트 0건" or run_detail.startswith("모든 리포트 요약 실패"):
             impact = "요약을 저장하거나 보내지 않았어요."
         impact += " 원격 저장소에 반영됐는지는 알 수 없어요." if "commit" in failed else " 커밋 단계는 끝났어요."
     elif "commit" in failed:

@@ -26,7 +26,7 @@
 | Secret | `ANTHROPIC_API_KEY`, `OPEN_API_KEY` | (선택) 게이트웨이가 막혔을 때 제공사 API를 직접 부르는 키 |
 | Secret | `TELEGRAM_BOT_TOKEN` | @BotFather에서 만든 봇 토큰 |
 | Secret | `TELEGRAM_CHAT_ID` | 봇에게 아무 메시지나 보낸 뒤 `https://api.telegram.org/bot<토큰>/getUpdates`에서 확인한 `chat.id` |
-| Variable | `AI_PROVIDER` | `claude` 또는 `openai`. 없으면 `openai` |
+| Variable | `AI_PROVIDER` | `claude` 또는 `openai`. 없으면 `openai`. Claude 크레딧이 소진되면 그 회차의 나머지 요청은 게이트웨이 GPT로 전환 |
 
 Claude와 OpenAI 모두 TAPLY 게이트웨이(`https://api.songseungwoon.com`)를 거쳐 부릅니다. 주소는 `llm.py`의 `GATEWAY_BASE_URL`에 있습니다. 게이트웨이 앞 Cloudflare가 Actions 러너 IP에 봇 챌린지를 돌려주거나 연결이 안 되면, 직접 호출용 키가 등록된 경우에 한해 그 실행은 제공사 API를 직접 부릅니다(OpenAI는 이때 gpt-5-mini·gpt-5). 포크한 저장소라면 Actions 탭에서 워크플로를 한 번 켜야 스케줄이 돕니다.
 
@@ -66,6 +66,7 @@ Actions → Scraper & Summary → Run workflow에서 아래 입력을 정합니�
 | `No reports found for ...` | 그날 수집한 리포트가 0건이라 실패로 끝났습니다. 증시 휴장일이면 정상입니다. 평일이면 네이버 리서치 API가 바뀌었는지 `naver_research.py`를 확인합니다. |
 | `✗ Summary failed for ...` | 그 리포트 하나만 건너뛰고 나머지는 계속 처리합니다. 여러 건이면 `TAPLY_API_KEY`와 모델 접근 권한을 확인합니다. |
 | `All summaries failed` | 리포트 요약이 전부 실패해 요약 파일을 만들지 않고 실패로 끝났습니다. API 키와 모델 접근 권한을 확인합니다. |
+| `Claude HTTP ...; GPT ...` | Claude 크레딧 소진 뒤 GPT도 실패했습니다. 각 상태와 오류 코드를 확인합니다. |
 | `Gateway blocked` | 게이트웨이 앞 Cloudflare가 막아 제공사 API로 넘어간 것입니다. 직접 호출 키(`ANTHROPIC_API_KEY` 또는 `OPEN_API_KEY`)가 없으면 그 실행은 실패합니다. |
 | `Failed to generate market insight` | 시장 인사이트만 빠집니다. 요약은 인사이트 없이 저장되고 발송됩니다. |
 | 요약은 커밋됐는데 텔레그램이 안 옴 | 발송은 최대 4번 시도합니다(429·5xx·타임아웃·연결 오류에 재시도). 그래도 실패하면 실패 알림이 가고, 요약본은 그대로 남습니다. `TELEGRAM_BOT_TOKEN`과 `TELEGRAM_CHAT_ID`를 확인합니다. |

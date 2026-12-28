@@ -173,7 +173,7 @@ def test_should_number_every_report_on_same_company_even_when_llm_decorates_head
     reports += [({"nid": "3", "itemName": "에이피알"}, "3"), ({"nid": "4", "itemName": "삼진식품"}, "4")]
 
     processed = scrap_and_summary.process_and_sort_summaries(
-        scrap_and_summary.summarize_reports(reports, "claude", "key")
+        scrap_and_summary.summarize_reports(reports, "claude", "key", scrap_and_summary.llm.Run())
     )
 
     assert [s.splitlines()[0] for s in processed] == [
@@ -227,6 +227,58 @@ def test_should_omit_insight_section_when_insight_is_empty():
     markdown = scrap_and_summary.build_report_markdown("2026.11.10", "openai", "", ["## A"])
 
     assert markdown == "# 2026.11.10 stock report\n\n> 요약: ChatGPT (gpt-6-luna, gpt-6.2-sol)\n\n## A"
+
+
+def test_all_failed_notice_contains_both_safe_failure_reasons(monkeypatch, capsys):
+    class Run:
+        def generate(self, *args, **kwargs):
+            raise scrap_and_summary.llm.SafeFailure("Claude HTTP 402 (all_credit_keys_exhausted); GPT HTTP 402 (budget_exhausted)")
+
+    with pytest.raises(RuntimeError) as caught:
+        scrap_and_summary.summarize_reports([({"itemName": "A"}, "body")], "claude", "key", run=Run())
+    assert "All summaries failed" in str(caught.value)
+    assert "Claude HTTP 402 (all_credit_keys_exhausted); GPT HTTP 402 (budget_exhausted)" in str(caught.value)
+
+
+@pytest.mark.parametrize("used,expected", [
+    ({"claude": {"claude-haiku-5-5"}}, "> 요약: Claude (claude-haiku-5-5)"),
+    ({"openai": {"gpt-6-luna"}}, "> 요약: ChatGPT (gpt-6-luna)"),
+    ({"claude": {"claude-haiku-5-5"}, "openai": {"gpt-6.2-sol"}}, "> 요약: Claude (claude-haiku-5-5), ChatGPT (gpt-6.2-sol)"),
+])
+def test_header_shows_actual_successful_models(used, expected):
+    assert expected in scrap_and_summary.build_report_markdown("day", "claude", "", ["## A"], used)
+
+
+@pytest.mark.parametrize("credit_call", [2, 4])
+def test_run_switches_mid_reports_or_only_on_insight(monkeypatch, credit_call):
+    from types import SimpleNamespace
+    import llm
+
+    class CreditError(Exception):
+        status_code = 402
+        body = {"error": {"code": "all_credit_keys_exhausted"}}
+
+    calls = []
+    def client(provider, api_key=None, **options):
+        def create(**kwargs):
+            calls.append((provider, kwargs["model"]))
+            if provider == "claude" and sum(name == "claude" for name, _ in calls) == credit_call:
+                raise CreditError()
+            if provider == "claude":
+                return SimpleNamespace(content=[SimpleNamespace(type="text", text="## company")], stop_reason="end_turn")
+            return SimpleNamespace(output_text="## gpt")
+        return SimpleNamespace(messages=SimpleNamespace(create=create), responses=SimpleNamespace(create=create))
+
+    monkeypatch.setattr(llm, "_gateway_blocked", False)
+    monkeypatch.setattr(llm, "default_client", client)
+    run = llm.Run()
+    reports = [({"itemName": str(i)}, "body") for i in range(3)]
+    summaries = scrap_and_summary.summarize_reports(reports, "claude", "key", run)
+    scrap_and_summary.generate_insight(summaries, "claude", "key", run)
+    assert len(summaries) == 3
+    assert [name for name, _ in calls] == ["claude"] * credit_call + ["openai"] * (5 - credit_call)
+    assert calls[-1] == ("openai", "gpt-6.2-sol")
+    assert set(run.used_models) == {"claude", "openai"}
 
 
 def test_should_extract_text_from_downloaded_pdf():
@@ -308,7 +360,7 @@ def test_should_stop_when_every_summary_fails(monkeypatch):
     monkeypatch.setattr(scrap_and_summary.llm, "generate", fail)
 
     with pytest.raises(RuntimeError, match="All summaries failed"):
-        scrap_and_summary.summarize_reports([({"itemName": "A"}, "본문")], "claude", "key")
+        scrap_and_summary.summarize_reports([({"itemName": "A"}, "본문")], "claude", "key", scrap_and_summary.llm.Run())
 
 
 def test_should_stop_before_writing_anything_when_no_reports_are_collected(monkeypatch, tmp_path):
