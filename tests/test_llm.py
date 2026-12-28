@@ -249,14 +249,6 @@ def test_both_failures_are_safe_and_only_one_gpt_attempt_is_made_for_credit_fail
     assert "secret-token" not in capsys.readouterr().out
 
 
-def test_claude_gateway_does_not_retry_400_or_402_even_when_server_requests_retry():
-    client = llm.default_client("claude", "key")
-    for status in (400, 402):
-        assert not client._should_retry(SimpleNamespace(status_code=status, headers={"x-should-retry": "true"}))
-    assert client._should_retry(SimpleNamespace(status_code=500, headers={}))
-    assert llm.default_client("openai", "key", max_retries=0).max_retries == 0
-
-
 @pytest.mark.parametrize("code", ["all_credit_keys_exhausted", "credit_exhausted"])
 def test_gpt_credit_codes_do_not_wait_or_repeat(monkeypatch, code):
     class Error(Exception):
@@ -314,6 +306,20 @@ def test_non_credit_errors_do_not_call_gpt_or_direct(monkeypatch, status, body):
     with pytest.raises(Error):
         llm.Run().generate("claude", "summary", "s", "u")
     assert providers == ["claude"]
+
+
+def test_claude_refusal_preserves_category():
+    client = FakeAnthropic(stop_reason="refusal")
+    client.messages.create = lambda **kw: SimpleNamespace(stop_reason="refusal", stop_details=SimpleNamespace(category="cyber"))
+    with pytest.raises(llm.RefusalError) as caught:
+        llm.generate("claude", "summary", "s", "u", client=client)
+    assert llm.safe_error(caught.value) == "RefusalError (category: cyber)"
+
+
+def test_safe_error_includes_class_and_sanitized_refusal_category():
+    assert llm.safe_error(TimeoutError("secret")) == "TimeoutError"
+    assert llm.safe_error(llm.RefusalError("cyber")) == "RefusalError (category: cyber)"
+    assert llm.safe_error(llm.RefusalError("secret <tag>")) == "RefusalError (category: unknown)"
 
 
 def test_openai_provider_does_not_fallback_to_claude(monkeypatch):

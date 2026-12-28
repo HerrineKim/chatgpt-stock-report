@@ -27,6 +27,45 @@ def test_main_passes_successful_models_to_report_and_telegram(monkeypatch, tmp_p
     assert captured["label"] == "ChatGPT"
 
 
+def test_fallback_client_disables_sdk_retries(monkeypatch):
+    class Credit(Exception):
+        status_code = 402
+        body = {"error": {"code": "all_credit_keys_exhausted"}}
+
+    options = []
+    def client(provider, api_key=None, **kwargs):
+        options.append((provider, kwargs))
+        if provider == "claude":
+            return SimpleNamespace(messages=SimpleNamespace(create=lambda **kw: (_ for _ in ()).throw(Credit())))
+        return SimpleNamespace(responses=SimpleNamespace(create=lambda **kw: SimpleNamespace(output_text="ok")))
+    monkeypatch.setattr(llm, "_gateway_blocked", False)
+    monkeypatch.setattr(llm, "default_client", client)
+    assert llm.Run().generate("claude", "summary", "s", "u") == "ok"
+    assert options[-1] == ("openai", {"max_retries": 0})
+
+
+def test_direct_model_recorded_after_gateway_block(monkeypatch):
+    monkeypatch.setattr(llm, "_gateway_blocked", True)
+    monkeypatch.setenv("OPEN_API_KEY", "test")
+    monkeypatch.setattr(llm, "direct_client", lambda *args: SimpleNamespace(responses=SimpleNamespace(create=lambda **kw: SimpleNamespace(output_text="ok"))))
+    run = llm.Run()
+    assert run.generate("openai", "summary", "s", "u") == "ok"
+    assert run.used_models == {"openai": {"gpt-5-mini"}}
+
+
+def test_direct_credit_error_does_not_switch_to_gateway_gpt(monkeypatch):
+    class Credit(Exception):
+        status_code = 402
+        body = {"error": {"code": "all_credit_keys_exhausted"}}
+
+    monkeypatch.setattr(llm, "_gateway_blocked", True)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    monkeypatch.setattr(llm, "direct_client", lambda *args: SimpleNamespace(messages=SimpleNamespace(create=lambda **kw: (_ for _ in ()).throw(Credit()))))
+    monkeypatch.setattr(llm, "default_client", lambda *args, **kwargs: pytest.fail("gateway GPT must not be called"))
+    with pytest.raises(Credit):
+        llm.Run().generate("claude", "summary", "s", "u")
+
+
 @pytest.mark.parametrize("task", ["summary", "insight"])
 def test_failure_logs_do_not_expose_exception_body(task, capsys):
     class Run:

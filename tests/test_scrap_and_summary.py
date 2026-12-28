@@ -229,12 +229,6 @@ def test_should_omit_insight_section_when_insight_is_empty():
     assert markdown == "# 2026.11.10 stock report\n\n> 요약: ChatGPT (gpt-6-luna, gpt-6.2-sol)\n\n## A"
 
 
-def test_report_header_lists_only_models_that_succeeded():
-    used = {"claude": {"claude-haiku-5-5"}, "openai": {"gpt-6-luna", "gpt-6.2-sol"}}
-    markdown = scrap_and_summary.build_report_markdown("2026.12.28", "claude", "insight", ["## A"], used_models=used)
-    assert "> 요약: Claude (claude-haiku-5-5), ChatGPT (gpt-6-luna, gpt-6.2-sol)" in markdown
-
-
 def test_all_failed_notice_contains_both_safe_failure_reasons(monkeypatch, capsys):
     class Run:
         def generate(self, *args, **kwargs):

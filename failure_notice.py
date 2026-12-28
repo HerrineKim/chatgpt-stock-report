@@ -4,6 +4,8 @@ import re
 import sys
 from pathlib import Path
 
+from error_codes import ERROR_CODES
+
 STEPS = {
     "checkout": "Checkout",
     "setup": "Set up Python",
@@ -19,13 +21,15 @@ def reason(log):
         if line.startswith("RuntimeError: No reports found for "):
             return "수집한 리포트 0건"
         if line.startswith("RuntimeError: All summaries failed"):
-            match = re.search(
-                r"Claude HTTP (\d{3}|none) \((all_credit_keys_exhausted|invalid_request_error|unknown)\); "
-                r"GPT HTTP (\d{3}|none) \((all_credit_keys_exhausted|credit_exhausted|budget_exhausted|tier_not_allowed|client_not_supported_yet|invalid_request_error|authentication_error|permission_error|unknown)\)",
-                line,
-            )
+            codes = "|".join(sorted(ERROR_CODES | {"unknown"}))
+            http = rf"HTTP [1-5]\d{{2}} \((?:{codes})\)"
+            name = r"[A-Za-z][A-Za-z0-9_]{0,63}"
+            refusal = r"RefusalError \(category: [a-z][a-z0-9_]{0,63}\)"
+            detail = rf"(?:{http}|{refusal}|{name})"
+            match = re.fullmatch(rf"RuntimeError: All summaries failed\. (?:Claude ({detail}); GPT ({detail})|({detail}))", line)
             if match:
-                return f"모든 리포트 요약 실패: Claude HTTP {match[1]} ({match[2]}), GPT HTTP {match[3]} ({match[4]})"
+                reason = f"Claude {match[1]}, GPT {match[2]}" if match[1] else match[3]
+                return f"모든 리포트 요약 실패: {reason}"
             return "모든 리포트 요약 실패"
         if line.startswith("fatal: unable to access"):
             return "원격 저장소 접근 실패"

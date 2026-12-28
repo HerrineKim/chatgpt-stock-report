@@ -1,9 +1,13 @@
+import json
 import os
+import re
 import time
 
 import anthropic
 import openai
 from openai import OpenAI
+
+from error_codes import ERROR_CODES
 
 # task별 모델: summary는 리포트마다(하루 100건 안팎) 부르고, insight는 하루 한 번 부른다.
 # 모델명은 TAPLY 게이트웨이 등급표를 따른다(lite: gpt-6-luna·claude-haiku-5-5, pro: gpt-6.2-sol).
@@ -19,18 +23,11 @@ GATEWAY_BASE_URL = {
 }
 
 
-class GatewayAnthropic(anthropic.Anthropic):
-    def _should_retry(self, response):
-        if response.status_code in (400, 402):
-            return False
-        return super()._should_retry(response)
-
-
 def default_client(provider, api_key=None, *, max_retries=None):
     """provider SDK 클라이언트를 게이트웨이 주소로 만든다."""
     options = {} if max_retries is None else {"max_retries": max_retries}
     if provider == "claude":
-        return GatewayAnthropic(api_key=api_key, base_url=GATEWAY_BASE_URL["claude"], **options)
+        return anthropic.Anthropic(api_key=api_key, base_url=GATEWAY_BASE_URL["claude"], **options)
     return OpenAI(api_key=api_key, base_url=GATEWAY_BASE_URL["openai"], **options)
 
 
@@ -82,24 +79,32 @@ def generate(provider, task, system_prompt, user_prompt, api_key=None, client=No
     return _call(provider, DIRECT_MODELS[provider][task], system_prompt, user_prompt, direct)
 
 
+def error_object(error):
+    data = getattr(error, "body", None)
+    if isinstance(data, str):
+        for candidate in [data, *(line[5:] for line in data.splitlines() if line.startswith("data:"))]:
+            try:
+                data = json.loads(candidate)
+                break
+            except ValueError:
+                pass
+    return data.get("error", data) if isinstance(data, dict) else data
+
+
 def error_details(error):
     status = getattr(error, "status_code", None)
     if type(status) is not int or not 100 <= status <= 599:
         status = None
-    body = getattr(error, "body", None)
-    data = body.get("error", body) if isinstance(body, dict) else body
+    data = error_object(error)
     code = (data.get("code") or data.get("type")) if isinstance(data, dict) else data
-    allowed = {"all_credit_keys_exhausted", "credit_exhausted", "budget_exhausted", "tier_not_allowed",
-               "client_not_supported_yet", "invalid_request_error", "authentication_error", "permission_error"}
-    if not isinstance(code, str) or code not in allowed:
+    if not isinstance(code, str) or code not in ERROR_CODES:
         code = "unknown"
     return status, code
 
 
 def is_credit_exhausted(error):
     status, code = error_details(error)
-    body = getattr(error, "body", None)
-    data = body.get("error") if isinstance(body, dict) else None
+    data = error_object(error)
     return (status == 402 and code == "all_credit_keys_exhausted") or (
         (status == 400 or isinstance(status, int) and status >= 500)
         and isinstance(data, dict) and data.get("type") == "invalid_request_error"
@@ -116,17 +121,40 @@ class SafeFailure(RuntimeError):
     pass
 
 
+class RefusalError(RuntimeError):
+    def __init__(self, category):
+        self.category = category
+
+
 def safe_error(error):
     if isinstance(error, SafeFailure):
         return str(error)
+    if isinstance(error, RefusalError):
+        category = error.category if isinstance(error.category, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,63}", error.category) else "unknown"
+        return f"RefusalError (category: {category})"
     status, code = error_details(error)
-    return f"HTTP {status if status is not None else 'none'} ({code})"
+    if status is None:
+        name = type(error).__name__
+        return name if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", name) else "Exception"
+    return f"HTTP {status} ({code})"
+
+
+def gpt_permanent(error):
+    status, code = error_details(error)
+    headers = getattr(getattr(error, "response", None), "headers", None) or {}
+    return status in (401, 402, 403) or code == "insufficient_quota" or gpt_credit_exhausted(error) or headers.get("cf-mitigated") == "challenge"
+
+
+def gpt_transient(error):
+    status, _ = error_details(error)
+    return isinstance(error, openai.APIConnectionError) or status in (408, 409, 429) or status is not None and status >= 500
 
 
 class Run:
     def __init__(self):
         self.credit_failure = None
         self.gpt_failure = None
+        self.gpt_transient_failures = 0
         self.used_models = {}
 
     def generate(self, provider, task, system_prompt, user_prompt, api_key=None):
@@ -147,9 +175,14 @@ class Run:
             result = _openai(MODELS["openai"][task], system_prompt, user_prompt, default_client("openai", api_key, max_retries=0), credit_fallback=True)
         except Exception as error:
             failure = safe_error(error)
-            if gpt_credit_exhausted(error):
+            if gpt_transient(error) and not gpt_permanent(error):
+                self.gpt_transient_failures += 1
+            else:
+                self.gpt_transient_failures = 0
+            if gpt_permanent(error) or self.gpt_transient_failures >= 3:
                 self.gpt_failure = failure
             raise SafeFailure(f"Claude {self.credit_failure}; GPT {failure}") from None
+        self.gpt_transient_failures = 0
         self.used_models.setdefault("openai", set()).add(MODELS["openai"][task])
         return result
 
@@ -170,7 +203,7 @@ def _claude(model, system_prompt, user_prompt, client):
     )
     if response.stop_reason == "refusal":
         category = getattr(response.stop_details, "category", None)
-        raise RuntimeError(f"{model} refused the request (category: {category})")
+        raise RefusalError(category)
     return "".join(block.text for block in response.content if block.type == "text")
 
 
@@ -182,8 +215,14 @@ def _openai(model, system_prompt, user_prompt, client, credit_fallback=False):
             response = client.responses.create(model=model, instructions=system_prompt, input=user_prompt)
             return response.output_text
         except Exception as e:
-            if attempt == RETRIES or is_gateway_blocked(e) or (credit_fallback and gpt_credit_exhausted(e)):
-                raise
-            print(f"{safe_error(e)}. Retrying in {backoff_time} seconds...")
-            time.sleep(backoff_time)
-            backoff_time *= 1.5
+            if credit_fallback:
+                if attempt == RETRIES or gpt_permanent(e) or isinstance(e, openai.APITimeoutError) or not gpt_transient(e):
+                    raise
+                delay = 2 ** attempt
+            else:
+                if attempt == RETRIES or is_gateway_blocked(e):
+                    raise
+                delay = backoff_time
+                backoff_time *= 1.5
+            print(f"{safe_error(e)}. Retrying in {delay} seconds...")
+            time.sleep(delay)

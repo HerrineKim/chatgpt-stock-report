@@ -7,7 +7,14 @@ from pathlib import Path
 import pytest
 
 
+from error_codes import ERROR_CODES
 from failure_notice import notice
+
+
+def test_claude_only_failure_shows_status_and_code(tmp_path):
+    (tmp_path / "run.log").write_text("RuntimeError: All summaries failed. HTTP 401 (authentication_error)\n")
+    text = notice(["run"], tmp_path, "https://run")
+    assert "모든 리포트 요약 실패: HTTP 401 (authentication_error)" in text
 
 
 def test_only_safe_last_error_and_commit_status_reach_telegram(tmp_path):
@@ -28,6 +35,20 @@ def test_both_provider_failures_keep_all_summaries_classification(tmp_path):
     text = notice(["run"], tmp_path, "https://run")
     assert "모든 리포트 요약 실패: Claude HTTP 402 (all_credit_keys_exhausted), GPT HTTP 402 (budget_exhausted)" in text
     assert "요약을 저장하거나 보내지 않았어요." in text
+
+
+@pytest.mark.parametrize("code", sorted(ERROR_CODES | {"unknown"}))
+def test_allowed_codes_are_shown_in_failure_notice(tmp_path, code):
+    (tmp_path / "run.log").write_text(f"RuntimeError: All summaries failed. HTTP 429 ({code})\n")
+    assert f"HTTP 429 ({code})" in notice(["run"], tmp_path, "https://run")
+
+
+def test_failure_notice_runs_without_sdk_imports(tmp_path):
+    env = {**os.environ, "RUNNER_TEMP": str(tmp_path), "RUN_URL": "https://run"}
+    script = Path(__file__).parents[1] / "failure_notice.py"
+    result = subprocess.run([sys.executable, "-S", str(script), "install"], env=env, capture_output=True, text=True)
+    assert result.returncode == 0
+    assert "Install dependencies" in result.stdout
 
 
 def test_missing_log_keeps_stage_and_link(tmp_path):
