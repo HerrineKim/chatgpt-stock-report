@@ -178,3 +178,156 @@ def test_should_build_direct_clients_without_gateway_base_url():
 
 def test_should_use_provider_model_names_when_calling_openai_directly():
     assert llm.DIRECT_MODELS["openai"] == {"summary": "gpt-5-mini", "insight": "gpt-5"}
+
+
+def test_should_switch_to_gateway_gpt_for_remaining_requests_after_claude_credit_exhaustion(monkeypatch):
+    class CreditError(Exception):
+        status_code = 402
+        body = {"error": {"code": "all_credit_keys_exhausted"}}
+
+    calls = []
+    claude = FakeAnthropic()
+    gpt = FakeOpenAI()
+
+    def create(**kwargs):
+        calls.append(kwargs)
+        raise CreditError()
+
+    claude.messages.create = create
+    monkeypatch.setattr(llm, "_gateway_blocked", False)
+    monkeypatch.setattr(llm, "default_client", lambda provider, api_key=None, **kwargs: claude if provider == "claude" else gpt)
+    run = llm.Run()
+
+    assert run.generate("claude", "summary", "s", "first", api_key="key") == "openai 요약"
+    assert run.generate("claude", "insight", "s", "second", api_key="key") == "openai 요약"
+    assert len(calls) == 1
+    assert [call["model"] for call in gpt.calls] == ["gpt-6-luna", "gpt-6.2-sol"]
+
+
+@pytest.mark.parametrize("status,body,expected", [
+    (402, {"error": {"code": "all_credit_keys_exhausted"}}, True),
+    (400, {"error": {"type": "invalid_request_error", "message": "Your credit balance is too low"}}, True),
+    (402, {"error": {"code": "credit_exhausted"}}, False),
+    (402, {"error": {"code": "budget_exhausted"}}, False),
+    (402, {"error": {"code": "other"}}, False),
+    (400, {"error": {"code": "credit_exhausted"}}, False),
+    (400, {"error": {"type": "invalid_request_error", "message": "bad request"}}, False),
+    (400, {"error": {"code": "client_not_supported_yet"}}, False),
+    (401, {"error": {"code": "all_credit_keys_exhausted"}}, False),
+    (403, {"error": {"code": "tier_not_allowed"}}, False),
+    (500, {"error": {"type": "invalid_request_error", "message": "credit balance is too low"}}, True),
+])
+def test_credit_decision_matches_gateway(status, body, expected):
+    assert llm.is_credit_exhausted(SimpleNamespace(status_code=status, body=body)) is expected
+
+
+def test_both_failures_are_safe_and_only_one_gpt_attempt_is_made_for_credit_failure(monkeypatch, capsys):
+    class Failure(Exception):
+        def __init__(self, status, code):
+            self.status_code = status
+            self.body = {"error": {"code": code, "message": "secret-token raw response"}}
+            super().__init__("secret-token raw response")
+
+    calls = []
+    def client(provider, api_key=None, **options):
+        def fail(**kwargs):
+            calls.append(provider)
+            raise Failure(402, "all_credit_keys_exhausted")
+        return SimpleNamespace(messages=SimpleNamespace(create=fail), responses=SimpleNamespace(create=fail))
+
+    sleeps = []
+    monkeypatch.setattr(llm, "_gateway_blocked", False)
+    monkeypatch.setattr(llm, "default_client", client)
+    monkeypatch.setattr(llm.time, "sleep", sleeps.append)
+    run = llm.Run()
+    for _ in range(3):
+        with pytest.raises(RuntimeError) as caught:
+            run.generate("claude", "summary", "s", "u", api_key="secret-token")
+        assert str(caught.value) == "Claude HTTP 402 (all_credit_keys_exhausted); GPT HTTP 402 (all_credit_keys_exhausted)"
+    assert calls == ["claude", "openai"]
+    assert sleeps == []
+    assert "secret-token" not in capsys.readouterr().out
+
+
+def test_claude_gateway_does_not_retry_400_or_402_even_when_server_requests_retry():
+    client = llm.default_client("claude", "key")
+    for status in (400, 402):
+        assert not client._should_retry(SimpleNamespace(status_code=status, headers={"x-should-retry": "true"}))
+    assert client._should_retry(SimpleNamespace(status_code=500, headers={}))
+    assert llm.default_client("openai", "key", max_retries=0).max_retries == 0
+
+
+@pytest.mark.parametrize("code", ["all_credit_keys_exhausted", "credit_exhausted"])
+def test_gpt_credit_codes_do_not_wait_or_repeat(monkeypatch, code):
+    class Error(Exception):
+        status_code = 402
+        body = {"error": {"code": code}}
+
+    count = []
+    client = SimpleNamespace(responses=SimpleNamespace(create=lambda **kwargs: (count.append(1), (_ for _ in ()).throw(Error()))))
+    sleeps = []
+    monkeypatch.setattr(llm.time, "sleep", sleeps.append)
+    with pytest.raises(Error):
+        llm._openai("model", "s", "u", client, credit_fallback=True)
+    assert count == [1]
+    assert sleeps == []
+
+
+def test_gpt_retry_log_redacts_error_message_and_untrusted_code(monkeypatch, capsys):
+    class Error(Exception):
+        status_code = 500
+        body = {"error": {"code": "secret_token", "message": "secret-token"}}
+
+    client = SimpleNamespace(responses=SimpleNamespace(create=lambda **kwargs: (_ for _ in ()).throw(Error("secret-token"))))
+    sleeps = []
+    monkeypatch.setattr(llm.time, "sleep", sleeps.append)
+    with pytest.raises(Error):
+        llm._openai("model", "s", "u", client)
+    assert sleeps == [10, 15, 22.5]
+    output = capsys.readouterr().out
+    assert "secret" not in output
+    assert "HTTP 500 (unknown)" in output
+
+
+@pytest.mark.parametrize("status,body", [
+    (402, {"error": {"code": "budget_exhausted"}}),
+    (402, {"error": {"code": "credit_exhausted"}}),
+    (402, {"error": {"code": "other"}}),
+    (400, {"error": {"code": "client_not_supported_yet"}}),
+    (400, {"error": {"type": "invalid_request_error", "message": "invalid"}}),
+    (401, {"error": {"code": "authentication_error"}}),
+    (403, {"error": {"code": "tier_not_allowed"}}),
+])
+def test_non_credit_errors_do_not_call_gpt_or_direct(monkeypatch, status, body):
+    class Error(Exception):
+        status_code = status
+    error = Error("private response")
+    error.body = body
+    providers = []
+    def client(provider, api_key=None, **options):
+        providers.append(provider)
+        return SimpleNamespace(messages=SimpleNamespace(create=lambda **kwargs: (_ for _ in ()).throw(error)))
+    monkeypatch.setattr(llm, "_gateway_blocked", False)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "direct-key")
+    monkeypatch.setattr(llm, "default_client", client)
+    monkeypatch.setattr(llm, "direct_client", lambda *args: pytest.fail("unexpected direct call"))
+    with pytest.raises(Error):
+        llm.Run().generate("claude", "summary", "s", "u")
+    assert providers == ["claude"]
+
+
+def test_openai_provider_does_not_fallback_to_claude(monkeypatch):
+    class Error(Exception):
+        status_code = 402
+        body = {"error": {"code": "all_credit_keys_exhausted"}}
+
+    providers = []
+    def client(provider, api_key=None, **options):
+        providers.append(provider)
+        return SimpleNamespace(responses=SimpleNamespace(create=lambda **kwargs: (_ for _ in ()).throw(Error())))
+    monkeypatch.setattr(llm, "_gateway_blocked", False)
+    monkeypatch.setattr(llm, "default_client", client)
+    monkeypatch.setattr(llm.time, "sleep", lambda _: None)
+    with pytest.raises(Error):
+        llm.Run().generate("openai", "summary", "s", "u")
+    assert providers == ["openai"]

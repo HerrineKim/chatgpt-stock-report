@@ -23,6 +23,13 @@ def test_only_safe_last_error_and_commit_status_reach_telegram(tmp_path):
     )
 
 
+def test_both_provider_failures_keep_all_summaries_classification(tmp_path):
+    (tmp_path / "run.log").write_text("RuntimeError: All summaries failed. Claude HTTP 402 (all_credit_keys_exhausted); GPT HTTP 402 (budget_exhausted)\n")
+    text = notice(["run"], tmp_path, "https://run")
+    assert "모든 리포트 요약 실패: Claude HTTP 402 (all_credit_keys_exhausted), GPT HTTP 402 (budget_exhausted)" in text
+    assert "요약을 저장하거나 보내지 않았어요." in text
+
+
 def test_missing_log_keeps_stage_and_link(tmp_path):
     text = notice(["setup"], tmp_path, "https://run")
     assert "이유: Set up Python\n영향: 요약 저장·발송·커밋을 시작하지 않았어요." in text

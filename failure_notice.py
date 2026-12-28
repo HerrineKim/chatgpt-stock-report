@@ -19,6 +19,13 @@ def reason(log):
         if line.startswith("RuntimeError: No reports found for "):
             return "수집한 리포트 0건"
         if line.startswith("RuntimeError: All summaries failed"):
+            match = re.search(
+                r"Claude HTTP (\d{3}|none) \((all_credit_keys_exhausted|invalid_request_error|unknown)\); "
+                r"GPT HTTP (\d{3}|none) \((all_credit_keys_exhausted|credit_exhausted|budget_exhausted|tier_not_allowed|client_not_supported_yet|invalid_request_error|authentication_error|permission_error|unknown)\)",
+                line,
+            )
+            if match:
+                return f"모든 리포트 요약 실패: Claude HTTP {match[1]} ({match[2]}), GPT HTTP {match[3]} ({match[4]})"
             return "모든 리포트 요약 실패"
         if line.startswith("fatal: unable to access"):
             return "원격 저장소 접근 실패"
@@ -58,7 +65,7 @@ def notice(failed, directory, url):
             sent = "in send_messages" in log
     if "run" in failed:
         impact = "요약을 저장했어요. 일부는 이미 보냈을 수 있어요." if sent else "요약을 저장하거나 보냈는지 알 수 없어요."
-        if run_detail in ("수집한 리포트 0건", "모든 리포트 요약 실패"):
+        if run_detail == "수집한 리포트 0건" or run_detail.startswith("모든 리포트 요약 실패"):
             impact = "요약을 저장하거나 보내지 않았어요."
         impact += " 원격 저장소에 반영됐는지는 알 수 없어요." if "commit" in failed else " 커밋 단계는 끝났어요."
     elif "commit" in failed:

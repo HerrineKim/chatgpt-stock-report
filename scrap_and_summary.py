@@ -127,39 +127,46 @@ def load_prompt(filename):
         return f.read()
 
 
-def summarize_reports(reports, provider, api_key):
+def summarize_reports(reports, provider, api_key, run=None):
     """리포트마다 요약을 만든다. 일부 실패는 건너뛰지만 전부 실패하면 예외를 낸다."""
     prompt = load_prompt("prompt.txt")
     summaries = []
+    failure = ""
     for item, report in tqdm(reports):
         try:
-            summary = llm.generate(provider, "summary", prompt, report, api_key=api_key)
+            summary = (run.generate if run else llm.generate)(provider, "summary", prompt, report, api_key=api_key)
             summaries.append(set_company_heading(summary, item.get("itemName")))
         except Exception as e:
-            print(f"✗ Summary failed for {item.get('itemName')}: {e}")
+            failure = run.failure_text(e) if run else llm.safe_error(e)
+            print(f"✗ Summary failed for {item.get('itemName')}: {failure}")
 
     if reports and not summaries:
-        raise RuntimeError(f"All summaries failed. Check the {provider} API key and model access.")
+        raise RuntimeError(f"All summaries failed. {failure}") from None
     return summaries
 
 
-def generate_insight(summaries, provider, api_key):
+def generate_insight(summaries, provider, api_key, run=None):
     """전체 요약을 바탕으로 시장 인사이트를 만든다. 실패하면 빈 문자열."""
     if not summaries:
         return ""
     try:
-        return llm.generate(
+        return (run.generate if run else llm.generate)(
             provider, "insight", load_prompt("insight_prompt.txt"), "\n\n---\n\n".join(summaries), api_key=api_key
         )
     except Exception as e:
-        print(f"Failed to generate market insight: {e}")
+        failure = run.failure_text(e) if run else llm.safe_error(e)
+        print(f"Failed to generate market insight: {failure}")
         return ""
 
 
-def build_report_markdown(today, provider, insight, summaries):
+def build_report_markdown(today, provider, insight, summaries, used_models=None):
     """일일 리포트 README: 제목, 요약 모델, (있으면) 시장 인사이트, 종목별 요약."""
-    models = ", ".join(dict.fromkeys(llm.MODELS[provider].values()))
-    sections = [f"# {today} stock report", f"> 요약: {AI_LABELS[provider]} ({models})"]
+    used_models = used_models if used_models is not None else {provider: set(llm.MODELS[provider].values())}
+    labels = []
+    for name, models in used_models.items():
+        ordered = list(dict.fromkeys((*llm.MODELS[name].values(), *llm.DIRECT_MODELS[name].values())))
+        labels.append(f"{AI_LABELS[name]} ({', '.join(model for model in ordered if model in models)})")
+    sections = [f"# {today} stock report", f"> 요약: {', '.join(labels)}"]
     if insight:
         sections += [insight, "---\n\n## 📋 개별 종목 리포트"]
     sections += summaries
@@ -188,14 +195,16 @@ def main(args):
     print(f"Total reports collected for {today}: {len(reports)}")
     print(f"{'='*80}\n")
 
-    summaries = process_and_sort_summaries(summarize_reports(reports, args.provider, args.api_key))
-    insight = generate_insight(summaries, args.provider, args.api_key)
-    write_outputs(today, folder_path, build_report_markdown(today, args.provider, insight, summaries))
+    run = llm.Run()
+    summaries = process_and_sort_summaries(summarize_reports(reports, args.provider, args.api_key, run=run))
+    insight = generate_insight(summaries, args.provider, args.api_key, run=run)
+    write_outputs(today, folder_path, build_report_markdown(today, args.provider, insight, summaries, run.used_models))
 
     if args.telegram_token and args.telegram_chat_id:
         page_url = f"https://github.com/{args.github_repo}/blob/main/{folder_path}/README.md"
         messages = telegram_notify.build_messages(
-            today, insight, [item for item, _ in reports], page_url, ai_label=AI_LABELS[args.provider]
+            today, insight, [item for item, _ in reports], page_url,
+            ai_label=", ".join(AI_LABELS[name] for name in run.used_models)
         )
         telegram_notify.send_messages(args.telegram_token, args.telegram_chat_id, messages)
         print(f"Sent {len(messages)} Telegram message(s)")

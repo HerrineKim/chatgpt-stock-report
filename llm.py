@@ -19,11 +19,19 @@ GATEWAY_BASE_URL = {
 }
 
 
-def default_client(provider, api_key=None):
+class GatewayAnthropic(anthropic.Anthropic):
+    def _should_retry(self, response):
+        if response.status_code in (400, 402):
+            return False
+        return super()._should_retry(response)
+
+
+def default_client(provider, api_key=None, *, max_retries=None):
     """provider SDK 클라이언트를 게이트웨이 주소로 만든다."""
+    options = {} if max_retries is None else {"max_retries": max_retries}
     if provider == "claude":
-        return anthropic.Anthropic(api_key=api_key, base_url=GATEWAY_BASE_URL["claude"])
-    return OpenAI(api_key=api_key, base_url=GATEWAY_BASE_URL["openai"])
+        return GatewayAnthropic(api_key=api_key, base_url=GATEWAY_BASE_URL["claude"], **options)
+    return OpenAI(api_key=api_key, base_url=GATEWAY_BASE_URL["openai"], **options)
 
 
 # 게이트웨이가 막혔을 때(아래 is_gateway_blocked) 제공사 API를 직접 부르는 데 쓰는 키와 모델명.
@@ -74,6 +82,80 @@ def generate(provider, task, system_prompt, user_prompt, api_key=None, client=No
     return _call(provider, DIRECT_MODELS[provider][task], system_prompt, user_prompt, direct)
 
 
+def error_details(error):
+    status = getattr(error, "status_code", None)
+    if type(status) is not int or not 100 <= status <= 599:
+        status = None
+    body = getattr(error, "body", None)
+    data = body.get("error", body) if isinstance(body, dict) else body
+    code = (data.get("code") or data.get("type")) if isinstance(data, dict) else data
+    allowed = {"all_credit_keys_exhausted", "credit_exhausted", "budget_exhausted", "tier_not_allowed",
+               "client_not_supported_yet", "invalid_request_error", "authentication_error", "permission_error"}
+    if not isinstance(code, str) or code not in allowed:
+        code = "unknown"
+    return status, code
+
+
+def is_credit_exhausted(error):
+    status, code = error_details(error)
+    body = getattr(error, "body", None)
+    data = body.get("error") if isinstance(body, dict) else None
+    return (status == 402 and code == "all_credit_keys_exhausted") or (
+        (status == 400 or isinstance(status, int) and status >= 500)
+        and isinstance(data, dict) and data.get("type") == "invalid_request_error"
+        and isinstance(data.get("message"), str) and "credit balance is too low" in data["message"].lower()
+    )
+
+
+def gpt_credit_exhausted(error):
+    status, code = error_details(error)
+    return is_credit_exhausted(error) or (status == 402 and code == "credit_exhausted")
+
+
+def safe_error(error):
+    status, code = error_details(error)
+    return f"HTTP {status if status is not None else 'none'} ({code})"
+
+
+class Run:
+    def __init__(self):
+        self.credit_failure = None
+        self.gpt_failure = None
+        self.last_gpt_failure = None
+        self.used_models = {}
+
+    def failure_text(self, error):
+        if self.credit_failure and self.last_gpt_failure:
+            return f"Claude {self.credit_failure}; GPT {self.last_gpt_failure}"
+        return safe_error(error)
+
+    def generate(self, provider, task, system_prompt, user_prompt, api_key=None):
+        if provider != "claude" or self.credit_failure is None:
+            try:
+                result = generate(provider, task, system_prompt, user_prompt, api_key=api_key)
+            except Exception as error:
+                if provider != "claude" or _gateway_blocked or not is_credit_exhausted(error):
+                    raise
+                self.credit_failure = safe_error(error)
+            else:
+                model = (DIRECT_MODELS if _gateway_blocked else MODELS)[provider][task]
+                self.used_models.setdefault(provider, set()).add(model)
+                return result
+        if self.gpt_failure is not None:
+            raise RuntimeError(f"Claude {self.credit_failure}; GPT {self.gpt_failure}") from None
+        try:
+            result = _openai(MODELS["openai"][task], system_prompt, user_prompt, default_client("openai", api_key, max_retries=0), credit_fallback=True)
+        except Exception as error:
+            failure = safe_error(error)
+            self.last_gpt_failure = failure
+            if gpt_credit_exhausted(error):
+                self.gpt_failure = failure
+            raise RuntimeError(f"Claude {self.credit_failure}; GPT {failure}") from None
+        self.last_gpt_failure = None
+        self.used_models.setdefault("openai", set()).add(MODELS["openai"][task])
+        return result
+
+
 def _call(provider, model, system_prompt, user_prompt, client):
     if provider == "claude":
         return _claude(model, system_prompt, user_prompt, client)
@@ -94,7 +176,7 @@ def _claude(model, system_prompt, user_prompt, client):
     return "".join(block.text for block in response.content if block.type == "text")
 
 
-def _openai(model, system_prompt, user_prompt, client):
+def _openai(model, system_prompt, user_prompt, client, credit_fallback=False):
     # 게이트웨이 안내가 Responses API 기준이라 Chat Completions 대신 이것을 쓴다.
     backoff_time = 10
     for attempt in range(RETRIES + 1):
@@ -102,8 +184,8 @@ def _openai(model, system_prompt, user_prompt, client):
             response = client.responses.create(model=model, instructions=system_prompt, input=user_prompt)
             return response.output_text
         except Exception as e:
-            if attempt == RETRIES or is_gateway_blocked(e):
+            if attempt == RETRIES or is_gateway_blocked(e) or (credit_fallback and gpt_credit_exhausted(e)):
                 raise
-            print(f"{type(e).__name__}: {e}. Retrying in {backoff_time} seconds...")
+            print(f"{safe_error(e)}. Retrying in {backoff_time} seconds...")
             time.sleep(backoff_time)
             backoff_time *= 1.5
