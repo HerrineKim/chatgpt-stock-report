@@ -7,6 +7,7 @@ import pytest
 
 import llm
 import scrap_and_summary as app
+from failure_notice import reason
 
 
 CREDIT = {"type": "invalid_request_error", "message": "credit balance is too low"}
@@ -43,6 +44,24 @@ def test_sdk_error_body_credit_decisions(provider, encoding, status, error, expe
     monkeypatch.setattr(llm.time, "sleep", lambda _: None)
     exc = sdk_error(provider, status, error, encoding)
     assert llm.is_credit_exhausted(exc) is expected
+
+
+@pytest.mark.parametrize("provider,status,code", [
+    ("openai", 401, "invalid_api_key"),
+    ("openai", 404, "model_not_found"),
+    ("openai", 429, "rate_limit_exceeded"),
+    ("openai", 500, "server_error"),
+    ("openai", 400, "context_length_exceeded"),
+    ("claude", 413, "request_too_large"),
+    ("claude", 402, "billing_error"),
+    ("claude", 504, "timeout_error"),
+])
+def test_sdk_error_code_is_shown_in_failure_notice(provider, status, code, monkeypatch):
+    monkeypatch.setattr(llm.time, "sleep", lambda _: None)
+    error = sdk_error(provider, status, {"type": "invalid_request_error", "code": code, "message": "secret"}, "json")
+    detail = f"HTTP {status} ({code})"
+    assert llm.safe_error(error) == detail
+    assert reason(f"RuntimeError: All summaries failed. {detail}") == f"모든 리포트 요약 실패: {detail}"
 
 
 @pytest.mark.parametrize("status,code", [(402, "budget_exhausted"), (401, "authentication_error"), (403, "permission_error"), (429, "insufficient_quota")])
