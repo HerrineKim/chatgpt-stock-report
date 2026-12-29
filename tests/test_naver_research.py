@@ -104,3 +104,17 @@ def test_should_raise_invalid_json_error_when_detail_is_not_an_object(detail):
 
     with pytest.raises(requests.exceptions.InvalidJSONError):
         naver_research.fetch_attach_url("1", session=session)
+
+
+def test_should_stop_pagination_when_a_page_is_empty_even_if_has_next_is_true():
+    session = FakeSession(
+        pages=[
+            {"hasNext": True, "items": [{"nid": "1"}]},
+            {"hasNext": True, "items": []},
+        ]
+    )
+
+    reports = naver_research.fetch_company_reports("2026-10-30", session=session)
+
+    assert [report["nid"] for report in reports] == ["1"]
+    assert [params["index"] for _, params in session.calls] == [0, 1]
