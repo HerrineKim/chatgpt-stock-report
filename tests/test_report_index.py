@@ -31,3 +31,12 @@ def test_should_rewrite_root_readme_file_as_utf8(tmp_path):
     assert "[2026.10.30 리포트](2026/10/30/README.md)" in text
     assert "예전 링크" not in text
     assert text.endswith("<!-- latest-report:end -->\n\n## 설정\n")
+
+
+def test_should_replace_only_the_first_latest_report_section():
+    readme = f"{README}\n\n{report_index.START}\n다음 구간\n{report_index.END}\n"
+
+    text = report_index.update_latest(readme, "2026.10.30", "2026/10/30")
+
+    assert text.count("[2026.10.30 리포트](2026/10/30/README.md)") == 1
+    assert f"{report_index.START}\n다음 구간\n{report_index.END}" in text
