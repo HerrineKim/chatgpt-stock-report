@@ -243,7 +243,8 @@ def test_both_failures_are_safe_and_only_one_gpt_attempt_is_made_for_credit_fail
     for _ in range(3):
         with pytest.raises(RuntimeError) as caught:
             run.generate("claude", "summary", "s", "u", api_key="secret-token")
-        assert str(caught.value) == "Claude HTTP 402 (all_credit_keys_exhausted); GPT HTTP 402 (all_credit_keys_exhausted)"
+        assert str(caught.value) == (
+            "Claude HTTP 402 (all_credit_keys_exhausted); GPT HTTP 402 (all_credit_keys_exhausted); 개인 Claude CLI 없음")
     assert calls == ["claude", "openai"]
     assert sleeps == []
     assert "secret-token" not in capsys.readouterr().out
@@ -282,7 +283,6 @@ def test_gpt_retry_log_redacts_error_message_and_untrusted_code(monkeypatch, cap
 
 
 @pytest.mark.parametrize("status,body", [
-    (402, {"error": {"code": "budget_exhausted"}}),
     (402, {"error": {"code": "credit_exhausted"}}),
     (402, {"error": {"code": "other"}}),
     (400, {"error": {"code": "client_not_supported_yet"}}),

@@ -7,6 +7,7 @@ import anthropic
 import openai
 from openai import OpenAI
 
+import personal_claude
 from error_codes import ERROR_CODES
 
 # task별 모델: summary는 리포트마다(하루 100건 안팎) 부르고, insight는 하루 한 번 부른다.
@@ -112,12 +113,21 @@ def is_credit_exhausted(error):
     )
 
 
+def is_budget_exhausted(error):
+    status, code = error_details(error)
+    return status in (402, 403) and code == "budget_exhausted"
+
+
 def gpt_credit_exhausted(error):
     status, code = error_details(error)
     return is_credit_exhausted(error) or (status == 402 and code == "credit_exhausted")
 
 
 class SafeFailure(RuntimeError):
+    pass
+
+
+class RunStopped(SafeFailure):
     pass
 
 
@@ -153,38 +163,74 @@ def gpt_transient(error):
 class Run:
     def __init__(self):
         self.credit_failure = None
-        self.gpt_failure = None
+        self.gateway_failure = None
         self.gpt_transient_failures = 0
+        self.personal_failures = 0
+        self.personal_exit_failures = 0
         self.used_models = {}
 
     def generate(self, provider, task, system_prompt, user_prompt, api_key=None):
+        if self.gateway_failure is None:
+            result = self._gateway(provider, task, system_prompt, user_prompt, api_key)
+            if self.gateway_failure is None:
+                return result
+        return self._personal(task, system_prompt, user_prompt)
+
+    def _gateway(self, provider, task, system_prompt, user_prompt, api_key):
         if provider != "claude" or self.credit_failure is None:
             try:
                 result = generate(provider, task, system_prompt, user_prompt, api_key=api_key)
             except Exception as error:
-                if provider != "claude" or _gateway_blocked or not is_credit_exhausted(error):
+                if _gateway_blocked:
+                    raise
+                if is_budget_exhausted(error):
+                    self.gateway_failure = f"{'Claude' if provider == 'claude' else 'GPT'} {safe_error(error)}"
+                    return None
+                if provider != "claude" or not is_credit_exhausted(error):
                     raise
                 self.credit_failure = safe_error(error)
             else:
-                model = (DIRECT_MODELS if _gateway_blocked else MODELS)[provider][task]
-                self.used_models.setdefault(provider, set()).add(model)
+                self._record(provider, (DIRECT_MODELS if _gateway_blocked else MODELS)[provider][task])
                 return result
-        if self.gpt_failure is not None:
-            raise SafeFailure(f"Claude {self.credit_failure}; GPT {self.gpt_failure}") from None
         try:
             result = _openai(MODELS["openai"][task], system_prompt, user_prompt, default_client("openai", api_key, max_retries=0), credit_fallback=True)
         except Exception as error:
-            failure = safe_error(error)
+            failure = f"Claude {self.credit_failure}; GPT {safe_error(error)}"
             if gpt_transient(error) and not gpt_permanent(error):
                 self.gpt_transient_failures += 1
             else:
                 self.gpt_transient_failures = 0
             if gpt_permanent(error) or self.gpt_transient_failures >= 3:
-                self.gpt_failure = failure
-            raise SafeFailure(f"Claude {self.credit_failure}; GPT {failure}") from None
+                self.gateway_failure = failure
+                return None
+            raise SafeFailure(failure) from None
         self.gpt_transient_failures = 0
-        self.used_models.setdefault("openai", set()).add(MODELS["openai"][task])
+        self._record("openai", MODELS["openai"][task])
         return result
+
+    def _personal(self, task, system_prompt, user_prompt):
+        model = MODELS["claude"][task]
+        exits = 0
+        for attempt in range(2):
+            try:
+                result = personal_claude.ask(model, system_prompt, user_prompt)
+            except personal_claude.ClaudeUnavailable as error:
+                raise RunStopped(f"{self.gateway_failure}; 개인 Claude {error}") from None
+            except personal_claude.ClaudeError as error:
+                failure = f"{self.gateway_failure}; 개인 Claude {error}"
+                exits += isinstance(error, personal_claude.ClaudeExitError)
+            else:
+                self.personal_failures = 0
+                self._record("claude", model)
+                return result
+        self.personal_failures += 1
+        self.personal_exit_failures += exits == 2
+        if self.personal_failures >= 3 or self.personal_exit_failures >= 2:
+            raise RunStopped(failure)
+        raise SafeFailure(failure)
+
+    def _record(self, provider, model):
+        self.used_models.setdefault(provider, set()).add(model)
 
 
 def _call(provider, model, system_prompt, user_prompt, client):
@@ -215,7 +261,7 @@ def _openai(model, system_prompt, user_prompt, client, credit_fallback=False):
             response = client.responses.create(model=model, instructions=system_prompt, input=user_prompt)
             return response.output_text
         except Exception as e:
-            if attempt == RETRIES:
+            if attempt == RETRIES or is_budget_exhausted(e):
                 raise
             if credit_fallback:
                 if gpt_permanent(e) or isinstance(e, openai.APITimeoutError) or not gpt_transient(e):
