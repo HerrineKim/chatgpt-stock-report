@@ -128,7 +128,7 @@ def load_prompt(filename):
 
 
 def summarize_reports(reports, provider, api_key, run):
-    """리포트마다 요약을 만든다. 일부 실패는 건너뛰지만 전부 실패하거나 개인 Claude를 쓸 수 없으면 예외를 낸다."""
+    """리포트마다 요약을 만든다. 일부 실패는 건너뛰지만 전부 실패하거나 llm.RunStopped가 나면 예외를 낸다."""
     prompt = load_prompt("prompt.txt")
     summaries = []
     failure = ""

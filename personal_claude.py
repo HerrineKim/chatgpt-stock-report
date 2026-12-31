@@ -19,6 +19,10 @@ class ClaudeUnavailable(ClaudeError):
     pass
 
 
+class ClaudeExitError(ClaudeError):
+    pass
+
+
 def ask(model, system_prompt, user_prompt):
     command = [
         "claude", "-p", "--tools", "", "--strict-mcp-config", "--no-session-persistence",
@@ -47,7 +51,7 @@ def ask(model, system_prompt, user_prompt):
             raise ClaudeUnavailable("로그인 필요")
         if LIMIT_REACHED.search(diagnostic):
             raise ClaudeUnavailable("사용 한도")
-        raise ClaudeError(f"종료 상태 {result.returncode}")
+        raise ClaudeExitError(f"종료 상태 {result.returncode}")
     answer = result.stdout.strip()
     if not answer:
         raise ClaudeError("빈 응답")

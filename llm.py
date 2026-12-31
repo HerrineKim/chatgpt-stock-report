@@ -165,8 +165,8 @@ class Run:
         self.credit_failure = None
         self.gateway_failure = None
         self.gpt_transient_failures = 0
-        self.personal_failure = None
         self.personal_failures = 0
+        self.personal_exit_failures = 0
         self.used_models = {}
 
     def generate(self, provider, task, system_prompt, user_prompt, api_key=None):
@@ -209,9 +209,8 @@ class Run:
         return result
 
     def _personal(self, task, system_prompt, user_prompt):
-        if self.personal_failure is not None:
-            raise SafeFailure(self.personal_failure)
         model = MODELS["claude"][task]
+        exits = 0
         for attempt in range(2):
             try:
                 result = personal_claude.ask(model, system_prompt, user_prompt)
@@ -219,13 +218,15 @@ class Run:
                 raise RunStopped(f"{self.gateway_failure}; 개인 Claude {error}") from None
             except personal_claude.ClaudeError as error:
                 failure = f"{self.gateway_failure}; 개인 Claude {error}"
+                exits += isinstance(error, personal_claude.ClaudeExitError)
             else:
                 self.personal_failures = 0
                 self._record("claude", model)
                 return result
         self.personal_failures += 1
-        if self.personal_failures >= 3:
-            self.personal_failure = failure
+        self.personal_exit_failures += exits == 2
+        if self.personal_failures >= 3 or self.personal_exit_failures >= 2:
+            raise RunStopped(failure)
         raise SafeFailure(failure)
 
     def _record(self, provider, model):

@@ -7,7 +7,7 @@ import pytest
 
 import personal_claude
 from naver_research import build_report_input
-from personal_claude import ClaudeError, ClaudeUnavailable, ask
+from personal_claude import ClaudeError, ClaudeExitError, ClaudeUnavailable, ask
 
 ANSWER = "## 가짜회사\n\n### 핵심 요약\n- 본문"
 
@@ -95,7 +95,7 @@ def test_should_neutralize_file_mentions_in_insight_input(cli):
     ((1, "", "OAuth token expired"), None, ClaudeUnavailable, "로그인 필요"),
     ((1, "You've hit your session limit · resets 3pm", ""), None, ClaudeUnavailable, "사용 한도"),
     ((1, "Claude usage limit reached", ""), None, ClaudeUnavailable, "사용 한도"),
-    ((2, "secret body", "secret key"), None, ClaudeError, "종료 상태 2"),
+    ((2, "secret body", "secret key"), None, ClaudeExitError, "종료 상태 2"),
     ((0, " \n", ""), None, ClaudeError, "빈 응답"),
     ((0, "요약할 내용이 없습니다. /login", ""), None, ClaudeError, "응답 형식 오류"),
     (None, FileNotFoundError("secret"), ClaudeUnavailable, "CLI 없음"),

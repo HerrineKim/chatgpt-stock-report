@@ -175,11 +175,16 @@ def test_unavailable_personal_claude_stops_at_once_with_every_route(world, claud
     assert world.calls.count("personal") == 1
 
 
-def test_partial_run_is_not_written_or_sent_when_personal_claude_is_unavailable(world, monkeypatch, tmp_path):
+@pytest.mark.parametrize("error", [
+    personal_claude.ClaudeUnavailable("사용 한도"),
+    personal_claude.ClaudeExitError("종료 상태 2"),
+    personal_claude.ClaudeError("응답 시간 초과"),
+])
+def test_stopped_partial_run_is_not_written_or_sent(world, monkeypatch, tmp_path, error):
     world.claude = ["ok", BUDGET]
-    world.personal = ["ok", personal_claude.ClaudeUnavailable("사용 한도")]
+    world.personal = ["ok", error]
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(app, "collect_reports", lambda day: reports(4))
+    monkeypatch.setattr(app, "collect_reports", lambda day: reports(5))
     monkeypatch.setattr(app.telegram_notify, "send_messages", lambda *args: pytest.fail("must not send"))
     args = SimpleNamespace(date="2026-12-31", provider="claude", api_key="key", telegram_token="t",
                            telegram_chat_id="c", github_repo="o/r")
@@ -187,7 +192,7 @@ def test_partial_run_is_not_written_or_sent_when_personal_claude_is_unavailable(
     with pytest.raises(RuntimeError) as caught:
         app.main(args)
 
-    assert str(caught.value) == "Summaries incomplete. Claude HTTP 402 (budget_exhausted); 개인 Claude 사용 한도"
+    assert str(caught.value) == f"Summaries incomplete. Claude HTTP 402 (budget_exhausted); 개인 Claude {error}"
     assert [path for path in tmp_path.rglob("*") if path.is_file()] == []
 
 
@@ -199,22 +204,76 @@ def test_personal_error_is_retried_once_for_the_same_report(world):
     assert [prompt for _, _, prompt in world.prompts] == ["본문0", "본문0", "본문1"]
 
 
-def test_single_report_failure_on_personal_claude_keeps_the_rest(world):
+@pytest.mark.parametrize("error", [personal_claude.ClaudeError("빈 응답"), personal_claude.ClaudeExitError("종료 상태 2")])
+def test_single_report_failure_on_personal_claude_keeps_the_rest(world, error):
     world.claude = [BUDGET]
-    world.personal = ["ok", personal_claude.ClaudeError("빈 응답"), personal_claude.ClaudeError("빈 응답"), "ok"]
+    world.personal = ["ok", error, error, "ok"]
 
     assert titles(app.summarize_reports(reports(4), "claude", "key", llm.Run())) == ["## 회사0", "## 회사2", "## 회사3"]
 
 
-def test_three_failed_reports_in_a_row_stop_calling_personal_claude(world):
-    world.claude = [BUDGET]
-    world.personal = [personal_claude.ClaudeError("종료 상태 2")]
+EXIT = personal_claude.ClaudeExitError("종료 상태 2")
+EMPTY = personal_claude.ClaudeError("빈 응답")
 
+
+def stop_message(world, count, prefix, status):
     with pytest.raises(RuntimeError) as caught:
-        app.summarize_reports(reports(9), "claude", "key", llm.Run())
+        app.summarize_reports(reports(count), "claude", "key", llm.Run())
+    assert str(caught.value) == f"{prefix}. Claude HTTP 402 (budget_exhausted); 개인 Claude {status}"
 
-    assert str(caught.value) == "All summaries failed. Claude HTTP 402 (budget_exhausted); 개인 Claude 종료 상태 2"
+
+@pytest.mark.parametrize("claude,prefix", [
+    ([BUDGET], "All summaries failed"),
+    (["ok", BUDGET], "Summaries incomplete"),
+])
+def test_second_report_ending_in_exit_errors_stops_the_run(world, claude, prefix):
+    world.claude, world.personal = list(claude), [EXIT]
+
+    stop_message(world, 6, prefix, "종료 상태 2")
+    assert world.calls.count("personal") == 4
+
+
+def test_exit_errors_on_separate_reports_stop_the_run(world):
+    world.claude = [BUDGET]
+    world.personal = [EXIT, EXIT, "ok", EXIT, EXIT, "ok"]
+
+    stop_message(world, 6, "Summaries incomplete", "종료 상태 2")
+    assert world.calls.count("personal") == 5
+
+
+def test_last_two_reports_ending_in_exit_errors_stop_the_run(world):
+    world.claude = ["ok", BUDGET]
+    world.personal = ["ok", "ok", EXIT]
+
+    stop_message(world, 5, "Summaries incomplete", "종료 상태 2")
+
+
+@pytest.mark.parametrize("steps", [[EXIT, "ok"], [EXIT, EMPTY], [EMPTY, EXIT]])
+def test_report_with_one_exit_error_does_not_count_as_exit_failure(world, steps):
+    world.claude = [BUDGET]
+    world.personal = [*steps, "ok", *steps, "ok"]
+
+    app.summarize_reports(reports(5), "claude", "key", llm.Run())
+
+
+@pytest.mark.parametrize("status", ["응답 시간 초과", "빈 응답", "응답 형식 오류", "실행 실패"])
+@pytest.mark.parametrize("claude,prefix", [
+    ([BUDGET], "All summaries failed"),
+    (["ok", BUDGET], "Summaries incomplete"),
+])
+def test_three_failed_reports_in_a_row_stop_the_run(world, status, claude, prefix):
+    world.claude, world.personal = list(claude), [personal_claude.ClaudeError(status)]
+
+    stop_message(world, 9, prefix, status)
     assert world.calls.count("personal") == 6
+
+
+def test_exit_failure_counts_toward_three_failed_reports_in_a_row(world):
+    world.claude = [BUDGET]
+    world.personal = ["ok", EXIT, EXIT, EMPTY]
+
+    stop_message(world, 9, "Summaries incomplete", "빈 응답")
+    assert world.calls.count("personal") == 7
 
 
 def test_success_resets_personal_failure_count(world):
@@ -233,6 +292,29 @@ def test_insight_failure_on_personal_claude_keeps_existing_policy(world, status)
     summaries = app.summarize_reports(reports(2), "claude", "key", run)
 
     assert app.generate_insight(summaries, "claude", "key", run) == ""
+
+
+@pytest.mark.parametrize("count,before,error", [
+    (2, [EXIT, EXIT, "ok"], EXIT),
+    (3, ["ok", EMPTY, EMPTY, EMPTY, EMPTY], EMPTY),
+])
+def test_insight_failure_that_reaches_the_stop_limit_still_publishes(world, monkeypatch, tmp_path, count, before, error):
+    world.claude, world.personal = [BUDGET], [*before, error]
+    (tmp_path / "README.md").write_text("소개\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(app, "collect_reports", lambda day: reports(count))
+    sent = []
+    monkeypatch.setattr(app.telegram_notify, "send_messages", lambda *args: sent.append(args))
+    args = SimpleNamespace(date="2026-12-31", provider="claude", api_key="key", telegram_token="t",
+                           telegram_chat_id="c", github_repo="o/r")
+
+    app.main(args)
+
+    assert world.calls.count("personal") == len(before) + 2
+    text = (tmp_path / "2026/12/31/README.md").read_text(encoding="utf-8")
+    assert text.count("\n## 회사") == 1
+    assert "📋 개별 종목 리포트" not in text
+    assert len(sent) == 1
 
 
 def test_uncaught_failure_ends_with_reason_and_hides_response_body():
