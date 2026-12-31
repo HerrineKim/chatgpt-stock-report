@@ -197,7 +197,7 @@ def test_openai_provider_keeps_original_retry_schedule(monkeypatch):
     sleeps = []
     def handler(request):
         calls.append(request)
-        return httpx2.Response(402, json={"error": {"code": "budget_exhausted"}})
+        return httpx2.Response(402, json={"error": {"code": "credit_exhausted"}})
     client = sdk_client("openai", handler)
     monkeypatch.setattr(llm.time, "sleep", sleeps.append)
     with pytest.raises(openai.APIStatusError):

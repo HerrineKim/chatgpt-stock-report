@@ -26,7 +26,7 @@
 | Secret | `ANTHROPIC_API_KEY`, `OPEN_API_KEY` | (선택) 게이트웨이가 막혔을 때 제공사 API를 직접 부르는 키 |
 | Secret | `TELEGRAM_BOT_TOKEN` | @BotFather에서 만든 봇 토큰 |
 | Secret | `TELEGRAM_CHAT_ID` | 봇에게 아무 메시지나 보낸 뒤 `https://api.telegram.org/bot<토큰>/getUpdates`에서 확인한 `chat.id` |
-| Variable | `AI_PROVIDER` | `claude` 또는 `openai`. 없으면 `openai`. Claude 크레딧이 소진되면 그 회차의 나머지 요청은 게이트웨이 GPT로 전환 |
+| Variable | `AI_PROVIDER` | `claude` 또는 `openai`. 없으면 `openai`. Claude 크레딧이 소진되면 그 회차의 나머지 요청은 게이트웨이 GPT로, 게이트웨이 예산까지 소진되면 개인 Claude로 전환 |
 
 Claude와 OpenAI 모두 TAPLY 게이트웨이(`https://api.songseungwoon.com`)를 거쳐 부릅니다. 주소는 `llm.py`의 `GATEWAY_BASE_URL`에 있습니다. 게이트웨이 앞 Cloudflare가 Actions 러너 IP에 봇 챌린지를 돌려주거나 연결이 안 되면, 직접 호출용 키가 등록된 경우에 한해 그 실행은 제공사 API를 직접 부릅니다(OpenAI는 이때 gpt-5-mini·gpt-5). 포크한 저장소라면 Actions 탭에서 워크플로를 한 번 켜야 스케줄이 돕니다.
 
@@ -39,6 +39,8 @@ Claude와 OpenAI 모두 TAPLY 게이트웨이(`https://api.songseungwoon.com`)�
 - 한 번만 다른 AI로 돌리는 방법은 [수동 실행](#수동-실행)을 봅니다.
 - 모델은 `llm.py`의 `MODELS`에서 바꿉니다.
 - 2026-10-30 실행 기준으로 리포트 121건을 처리하는 데 약 27분 걸렸습니다.
+
+게이트웨이가 `budget_exhausted`를 돌려주거나, Claude 크레딧 소진 뒤 GPT도 막히면(인증·결제 오류, 연속 세 건의 일시 오류) 그 회차의 남은 요청은 이 컴퓨터에 로그인된 `claude` CLI로 보냅니다. 이미 끝난 종목은 다시 요약하지 않습니다. CLI는 도구와 설정을 끈 채 빈 임시 폴더에서 실행하고, 리포트에 적힌 파일 경로가 첨부되지 않도록 입력의 `@`를 `＠`로 바꿉니다. CLI가 없거나, 로그인이 풀렸거나, 사용 한도에 걸리면 끝난 종목이 있어도 저장과 발송 없이 실패합니다.
 
 ## 로컬 실행
 Python 3.12를 씁니다. 버전은 `.python-version`에 적혀 있고, Actions도 같은 버전으로 돕니다.
@@ -66,7 +68,8 @@ Actions → Scraper & Summary → Run workflow에서 아래 입력을 정합니�
 | `No reports found for ...` | 그날 수집한 리포트가 0건이라 실패로 끝났습니다. 증시 휴장일이면 정상입니다. 평일이면 네이버 리서치 API가 바뀌었는지 `naver_research.py`를 확인합니다. |
 | `✗ Summary failed for ...` | 그 리포트 하나만 건너뛰고 나머지는 계속 처리합니다. 여러 건이면 `TAPLY_API_KEY`와 모델 접근 권한을 확인합니다. |
 | `All summaries failed` | 리포트 요약이 전부 실패해 요약 파일을 만들지 않고 실패로 끝났습니다. API 키와 모델 접근 권한을 확인합니다. |
-| `Claude HTTP ...; GPT ...` | Claude 크레딧 소진 뒤 GPT도 실패했습니다. 각 상태와 오류 코드를 확인합니다. |
+| `Summaries incomplete. ...` | 일부 종목을 요약한 뒤 개인 Claude를 쓸 수 없게 돼, 저장과 발송 없이 실패로 끝났습니다. 뒤에 적힌 원인을 해결하고 다시 실행합니다. |
+| `Claude HTTP ...; GPT ...; 개인 Claude ...` | 시도한 경로와 각 실패 상태를 순서대로 보여 줍니다. 개인 Claude가 `로그인 필요`면 터미널에서 `claude`에 로그인하고, `사용 한도`면 한도가 풀린 뒤 다시 실행합니다. |
 | `Gateway blocked` | 게이트웨이 앞 Cloudflare가 막아 제공사 API로 넘어간 것입니다. 직접 호출 키(`ANTHROPIC_API_KEY` 또는 `OPEN_API_KEY`)가 없으면 그 실행은 실패합니다. |
 | `Failed to generate market insight` | 시장 인사이트만 빠집니다. 요약은 인사이트 없이 저장되고 발송됩니다. |
 | 요약은 커밋됐는데 텔레그램이 안 옴 | 발송은 최대 4번 시도합니다(429·5xx·타임아웃·연결 오류에 재시도). 그래도 실패하면 실패 알림이 가고, 요약본은 그대로 남습니다. `TELEGRAM_BOT_TOKEN`과 `TELEGRAM_CHAT_ID`를 확인합니다. |
@@ -76,7 +79,8 @@ Actions → Scraper & Summary → Run workflow에서 아래 입력을 정합니�
 | --- | --- |
 | `scrap_and_summary.py` | 수집, 요약, 저장, 발송을 잇는 진입점 |
 | `naver_research.py` | 네이버 증권 리서치 API 호출 |
-| `llm.py` | Claude·OpenAI 호출 |
+| `llm.py` | Claude·OpenAI 호출과 대체 경로 전환 |
+| `personal_claude.py` | 게이트웨이를 쓸 수 없을 때 개인 Claude CLI 호출 |
 | `telegram_notify.py` | 텔레그램 메시지 만들기와 발송 |
 | `report_index.py` | 이 README의 최신 리포트 링크 갱신 |
 | `prompt.txt`, `insight_prompt.txt` | 요약·인사이트 프롬프트 |
